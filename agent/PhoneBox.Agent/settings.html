@@ -133,6 +133,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .pal-cat { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 10px 0 2px 8px; }
 .pal-cat:first-child { margin-top: 0; }
 input[type=search] { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; outline: none; }
+/* the installed fonts under Font › Custom font: one row per family, drawn in the family itself */
+.local-fonts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.local-fonts[hidden] { display: none; }
+.local-font-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.local-font-row { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: start; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 36px; }
+.local-font-row:last-child { border-bottom: 0; }
+.local-font-row:hover:not(:disabled), .local-font-row:focus-visible { background: var(--panel); }
+.local-font-row:disabled { cursor: default; }
+.local-font-row:disabled .local-font-name { opacity: .45; }
+.local-font-name { font-size: 17px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.local-font-note { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.local-font-list > .hint { margin: 8px 10px; }
 .pal { display: flex; gap: 10px; align-items: center; text-align: start; padding: 6px 8px; border-radius: 9px; border: 1px solid transparent; background: none; cursor: pointer; }
 .pal:hover { background: var(--panel-2); border-color: var(--line); }
 .pal-ico { font-size: 20px; width: 28px; text-align: center; }
@@ -6490,14 +6502,138 @@ function customFontControls() {
     h('button', { class: 'btn sm custom-font-remove', type: 'button', onclick: () => sendCustomFont('DELETE') }, t('s.k.remove')),
     h('span', { class: 'custom-font-sample', style: { fontFamily: "'PB Custom Sample', sans-serif", fontSize: '18px' } }, 'Aa Bb 0123456789'),
     h('span', { class: 'custom-font-none hint' }, t('s.display.customFontNone')));
+  const local = localFontPicker();
+  if (local) row.insertBefore(local.button, row.children[1]);
   syncCustomFontControls(row);
-  return [row, h('span', { class: 'hint' }, t('s.display.customFontHint'))];
+  return [row, local?.box, h('span', { class: 'hint' }, t('s.display.customFontHint'))];
 }
 function syncCustomFontControls(root = document) {
   const show = (name, on) => root.querySelectorAll('.custom-font-' + name).forEach(el => { el.style.display = on ? '' : 'none'; });
   show('remove', customFontShown != null);
   show('sample', customFontSample != null);
   show('none', customFontShown == null);
+  show('local', !localFontsOff);
+}
+
+// The fonts installed on this computer, from the browser's Local Font Access API (Chromium; the browser asks for
+// permission on the first click). The chosen family's file goes to the agent like an uploaded one, so the agent
+// needs nothing new. Without the API, or once permission is denied, only the file button is left.
+const LOCAL_FONT_MAX = 4 * 1024 * 1024; // FontStore.MaxBytes
+let localFontFamilies = null, localFontsOff = false;
+navigator.permissions?.query({ name: 'local-fonts' })
+  .then((p) => { if (p.state === 'denied') { localFontsOff = true; syncCustomFontControls(); } })
+  .catch(() => {}); // a browser that does not know the permission has no API either
+
+// One file is sent, so one face stands for its family: Regular, or the upright face nearest to it. A variable
+// font lists each named instance as a face of the same file, so any of them brings every weight.
+function localFontRank(style) {
+  const s = String(style || '').toLowerCase();
+  if (s === 'regular') return 0;
+  return (/italic|oblique/.test(s) ? 100 : 0)
+    + (/condensed|narrow|compressed|crammed|tight|wide|extended|expanded/.test(s) ? 10 : 0)
+    + (/^(book|roman|normal|text|medium)$/.test(s) ? 1 : 2);
+}
+function groupLocalFonts(fonts) {
+  const families = new Map();
+  for (const face of fonts) {
+    const family = String(face.family || face.fullName || '').trim();
+    if (!family) continue;
+    const entry = families.get(family);
+    if (!entry) families.set(family, { family, face, rank: localFontRank(face.style), check: null });
+    else if (localFontRank(face.style) < entry.rank) { entry.face = face; entry.rank = localFontRank(face.style); }
+  }
+  return [...families.values()].sort((a, b) => a.family.localeCompare(b.family));
+}
+// What the agent would refuse, known before sending: a file over its limit, and a collection (.ttc), which the
+// browser hands over whole, not the one font in it. The file is read again when chosen: kept, hundreds of them
+// would fill the memory.
+function checkLocalFont(entry) {
+  if (!entry.check) {
+    entry.check = (async () => {
+      const blob = await entry.face.blob();
+      if (blob.size > LOCAL_FONT_MAX) return { problem: 's.display.customFontTooLarge' };
+      const head = new DataView(await blob.slice(0, 12).arrayBuffer());
+      if (head.byteLength < 12) return {};
+      if (head.getUint32(0) === 0x74746366) return { problem: 's.display.customFontCollection' }; // "ttcf"
+      const tables = new DataView(await blob.slice(12, 12 + head.getUint16(4) * 16).arrayBuffer());
+      for (let at = 0; at + 4 <= tables.byteLength; at += 16) if (tables.getUint32(at) === 0x66766172) return { variable: true }; // "fvar"
+      return {};
+    })();
+    entry.check.catch(() => { entry.check = null; }); // a font that could not be read is asked again when chosen
+  }
+  return entry.check;
+}
+function localFontPicker() {
+  if (typeof window.queryLocalFonts !== 'function') return null;
+  const search = h('input', { type: 'search', placeholder: t('s.display.customFontSearch'), 'aria-label': t('s.display.customFontSearch') });
+  const list = h('div', { class: 'local-font-list' });
+  const box = h('div', { class: 'local-fonts custom-font-local', hidden: true }, search, list,
+    h('span', { class: 'hint' }, t('s.display.customFontInstalledHint')));
+  const button = h('button', { class: 'btn sm custom-font-local', type: 'button', 'aria-expanded': 'false' }, t('s.display.customFontInstalled'));
+  const open = (on) => { box.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
+  const rows = [];
+  const none = h('p', { class: 'hint' }, t('s.display.customFontNoMatch'));
+  const mark = (row, found) => {
+    row.el.disabled = !!found.problem;
+    row.note.textContent = found.problem ? t(found.problem) : found.variable ? t('s.display.customFontVariable') : '';
+  };
+  const filter = () => {
+    const q = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const row of rows) {
+      const on = !q || row.entry.family.toLowerCase().includes(q);
+      row.el.style.display = on ? '' : 'none';
+      if (on) shown++;
+    }
+    none.style.display = shown ? 'none' : '';
+  };
+  const choose = async (row) => {
+    let blob;
+    try {
+      const found = await checkLocalFont(row.entry);
+      mark(row, found);
+      if (found.problem) { toast(t(found.problem), true); return; }
+      blob = await row.entry.face.blob();
+    } catch (err) { toast(err.message || t('s.k.uploadFailed'), true); return; }
+    open(false);
+    sendCustomFont('POST', blob);
+  };
+  const fill = async () => {
+    for (const entry of localFontFamilies) {
+      const note = h('span', { class: 'local-font-note' });
+      const row = { entry, note };
+      row.el = h('button', { class: 'local-font-row', type: 'button', onclick: () => choose(row) },
+        h('span', { class: 'local-font-name', style: { fontFamily: '"' + entry.family.replace(/["\\]/g, '\\$&') + '", sans-serif' } }, entry.family), note);
+      rows.push(row);
+    }
+    list.replaceChildren(...rows.map((row) => row.el), none);
+    filter();
+    // in the background, a family at a time: the list is usable at once, and what cannot be sent greys out
+    for (const row of rows) {
+      if (!box.isConnected) return; // the editor was drawn again
+      try { mark(row, await checkLocalFont(row.entry)); } catch (_) {}
+    }
+  };
+  search.oninput = filter;
+  button.onclick = async () => {
+    if (!box.hidden) { open(false); return; }
+    if (!localFontFamilies) {
+      let fonts = [];
+      try { fonts = await window.queryLocalFonts(); } catch (_) {}
+      if (!fonts.length) {
+        // refused (or nothing to list): the file button stays; the button goes only when asking again cannot help
+        const state = await navigator.permissions?.query({ name: 'local-fonts' }).then((p) => p.state, () => null);
+        if (state === 'denied') { localFontsOff = true; syncCustomFontControls(); }
+        toast(t('s.display.customFontDenied'), true);
+        return;
+      }
+      localFontFamilies = groupLocalFonts(fonts);
+    }
+    open(true);
+    if (!rows.length) fill();
+    search.focus();
+  };
+  return { button, box };
 }
 async function refreshCustomFont() {
   const mine = ++customFontRefresh;
