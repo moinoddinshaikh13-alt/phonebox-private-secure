@@ -1397,6 +1397,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 <script src="../panel/locale-zh-Hant.js"></script>
 <script src="../panel/locale-workbuddy.js"></script>
 <script src="../panel/locale-zz-night.js"></script>
+<script src="../panel/locale-zz-network-scale.js"></script>
 <script src="../panel/locale-zz-prayer.js"></script>
 <script src="../panel/locale-zz-bambu.js"></script>
 <script src="../panel/locale-zz-torch.js"></script>
@@ -1844,12 +1845,15 @@ function optVal(w, o) {
   // The previous Clock alignment value is an alias for the logical start.
   return w.type === 'clock' && o.key === 'align' && value === 'left' ? 'start' : value;
 }
-/** An option with showWhen {key, not} is drawn only while the widget's option <key> is not set to <not> (an option that does nothing while another is off is not offered). */
+/** An option can depend on a sibling's value (is / not) or on what's selected in a multi-choice list (includesAny). */
 function optionShown(w, d, o) {
   if (!o.showWhen) return true;
-  const driver = d.options.find((x) => x.key === o.showWhen.key);
+  const { key, is, not, includesAny } = o.showWhen;
+  const driver = d.options.find((x) => x.key === key);
   const v = driver ? optVal(w, driver) : undefined;
-  return v !== o.showWhen.not;
+  if (includesAny) return Array.isArray(v) && includesAny.some((choice) => v.includes(choice));
+  if (is !== undefined) return v === is;
+  return v !== not;
 }
 function optionLabel(w, d, o) {
   if (!o.labelWhen) return o.label;
@@ -2796,21 +2800,29 @@ function optionField(w, o, onValChange) {
     case 'multi': {
       // read the stored value on every change: the inspector is not rebuilt between two ticks
       const cur = () => { const x = optVal(w, o); return Array.isArray(x) ? x : []; };
-      const optsBox = h('div', { class: 'opts' });
+      const optsBox = h('div', { class: 'opts', 'data-multi-option': o.key });
+      const drives = d?.options?.some((x) => x.showWhen?.key === o.key);
       const canFollow = o.key === 'providers' && FOLLOWS_SHARED.has(w.type);
       const following = () => canFollow && followsShared(w);
       let currentChoices = [...(o.choices || [])];
       const renderChoices = (choices) => {
         currentChoices = choices;
         const selected = cur();
-        optsBox.replaceChildren(...choices.map(([k, l]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: selected.includes(k), disabled: following(), onchange: (e) => {
+        optsBox.replaceChildren(...choices.map(([k, l]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: selected.includes(k), disabled: following(), onchange: (e) => {
           const picked = new Set(cur());
           if (e.target.checked) picked.add(k); else picked.delete(k);
           const knownOrder = currentChoices.map((c) => c[0]).filter((x) => picked.has(x));
           const preservedUnknown = [...picked].filter((x) => !knownOrder.includes(x));
           const next = [...knownOrder, ...preservedUnknown];
           if (!next.length) { e.target.checked = true; toast(t('s.js.keepOne'), true); return; }
+          const keepFocus = e.target === document.activeElement;
           set(o.key, next);
+          if (!drives) return;
+          renderInspector();
+          if (keepFocus) {
+            const group = `[data-multi-option="${CSS.escape(o.key)}"]`;
+            $('inspector').querySelector(`${group} input[value="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+          }
         } }), l)));
       };
       const withSaved = (list) => {
