@@ -55,6 +55,49 @@ test('application mixer changes only the chosen session and reports its actual s
   await expect(page.getByRole('button', { name: 'Unmute Spotify', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('mute-only microphone fits a 2×2 tile and follows the input mute state', async ({ page }) => {
+  await show(page, 'microphone', { layout: 'mute' }, { w: 2, h: 2 });
+  const tile = page.locator('.w-microphone');
+  const toggle = tile.getByRole('button', { name: 'Mute · Desk microphone' });
+  await expect(toggle).toHaveText('Muted');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(tile.getByRole('slider')).toHaveCount(0);
+  await expect(tile.locator('.deck-meter')).toHaveCount(0);
+  await expect(toggle.locator('svg')).toBeInViewport({ ratio: 1 });
+  await expect(toggle.locator('.deck-mic-mute-status')).toBeInViewport({ ratio: 1 });
+  await toggle.press('Enter');
+  await expect(toggle).toHaveText('Unmuted');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(toggle).toBeEnabled();
+
+  // A change made outside this tile is picked up by the next audio state update.
+  await page.evaluate(() => fetch('/agent/api/controls/command/device?id=mic&muted=true', { method: 'POST' }));
+  await expect(toggle).toHaveText('Muted');
+});
+
+test('mute-only microphone keeps an unplugged selected input unavailable', async ({ page }) => {
+  await show(page, 'microphone', { layout: 'mute', device: 'unplugged-mic' }, { w: 2, h: 2 });
+  const toggle = page.locator('.w-microphone').getByRole('button');
+  await expect(toggle).toHaveText('Unavailable');
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).not.toHaveAttribute('aria-pressed', /.+/);
+});
+
+test('the Pages editor finds the microphone by searching for mute only', async ({ page }) => {
+  await show(page, 'note', {}, { w: 2, h: 2 });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings/#pages');
+  await page.locator('#palSearch').fill('mute only');
+  const entry = page.locator('#palette .pal', { hasText: 'Microphone' });
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toContainText('Mute only');
+  await entry.click();
+  const layout = page.locator('#inspector select').filter({ has: page.locator('option[value="mute"]') });
+  await expect(layout).toHaveValue('classic');
+  await layout.selectOption({ label: 'Mute only' });
+  await expect(layout).toHaveValue('mute');
+});
+
 for (const layout of ['classic', 'big']) {
   test(`microphone ${layout} layout mutes and changes gain from the keyboard`, async ({ page }) => {
     const options = layout === 'big' ? { layout } : {};
