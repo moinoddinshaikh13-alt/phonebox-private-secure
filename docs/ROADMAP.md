@@ -234,6 +234,13 @@ people who proposed or prototyped something are credited in the [changelog](../C
   supports it; today's vibration stays the default.
 - **A browser tab as a Camera source** ([#1424](https://github.com/ersinkoc/phonebox/issues/1424), after #1131): picked in the browser's own prompt, sent only while a
   Camera widget asks, local port only, nothing stored ([#1411](https://github.com/ersinkoc/phonebox/pull/1411)). No browser extension ([#1412](https://github.com/ersinkoc/phonebox/pull/1412) declined).
+- **Fixes and small features in review**, each closing its issue when merged:
+  shortcut pictures restored after a reconnect ([#1442](https://github.com/ersinkoc/phonebox/issues/1442), [#1461](https://github.com/ersinkoc/phonebox/pull/1461)); uptime that counts sleep on macOS and Linux
+  ([#1450](https://github.com/ersinkoc/phonebox/issues/1450), [#1451](https://github.com/ersinkoc/phonebox/pull/1451)); large Mute and Deafen buttons on the Discord bar ([#1438](https://github.com/ersinkoc/phonebox/issues/1438), [#1445](https://github.com/ersinkoc/phonebox/pull/1445)); an initial value
+  for Pushed value widgets ([#1419](https://github.com/ersinkoc/phonebox/issues/1419), [#1443](https://github.com/ersinkoc/phonebox/pull/1443));
+  and the rest of the macOS idle CPU series ([#1428](https://github.com/ersinkoc/phonebox/issues/1428)): [#1437](https://github.com/ersinkoc/phonebox/pull/1437), [#1440](https://github.com/ersinkoc/phonebox/pull/1440), [#1441](https://github.com/ersinkoc/phonebox/pull/1441).
+- **NOX9GO panels in Community add-ons** ([#1460](https://github.com/ersinkoc/phonebox/issues/1460)): a README-only
+  pull request with the row, checked against the add-on's repository when it arrives.
 
 ## Open for a contributor
 
@@ -303,14 +310,11 @@ Agreed in principle, not being built in-house. Say so on the issue before starti
   (names and results to the phone, never the URLs), only while a widget or rule uses them, at least 30 s apart,
   certificates validated (a pinned fingerprint for self-signed sites), and a "website is down" rule condition. Uptime
   Kuma users can use its webhook into `/api/push` instead.
-- **Task board: Trello cards** ([#980](https://github.com/ersinkoc/phonebox/issues/980)): a read-only widget of the cards
-  assigned to me by due date, with the key and token kept on the computer, read only while shown or used by a rule;
-  titles, dates, labels and board/list names only. Opening a card on the PC is an option (by id); there's also an
-  "overdue / due today" rule condition. Jira or Linear only as separate issues.
 - **Mail: unread counts** ([#981](https://github.com/ersinkoc/phonebox/issues/981)): IMAP accounts set on the computer
   (password write-only, TLS validated), folders opened read-only and nothing marked read, counts only; then latest
   senders and subjects behind a widget option, off by default and never logged; an "unread mail from…" rule matched on
-  the computer. Read only while shown or used by a rule. OAuth providers later, if asked.
+  the computer. Read only while shown or used by a rule. OAuth providers later, if asked. The counts and an
+  account rule are in review as [#1459](https://github.com/ersinkoc/phonebox/pull/1459); senders, subjects and the "unread mail from…" rule follow.
 - **Rules: a calendar event starts in N minutes** ([#982](https://github.com/ersinkoc/phonebox/issues/982)): a condition
   next to "a calendar event is on", from N minutes before an event (optionally matched by title) until it starts,
   all-day events excluded; with `notify`, a meeting reminder from the calendars already set up. No `/api/remind`: a
