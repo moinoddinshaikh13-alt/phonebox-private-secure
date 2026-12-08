@@ -867,6 +867,18 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <p id="slackScopes" hidden role="status" style="margin:8px 0 0;font-size:13px;color:var(--warn)"></p>
       </div>
 
+      <div class="card" data-status="trello.enabled" data-area="connections">
+        <h3 data-i18n="s.trello.title">Trello</h3>
+        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="trello.enabled" aria-labelledby="trelloEnabledLabel"><span></span></label> <span id="trelloEnabledLabel" data-i18n="s.trello.enable">Connect Trello (for the Task board widget and the "a Trello card is due" rule)</span></div>
+        <p class="hint" style="margin:0 0 12px" data-i18n="s.trello.hint">Read-only: the agent reads the open cards assigned to you every 5 minutes, only while a Task board widget or an enabled rule uses them, and never changes anything in Trello. Paste the API key of a Power-Up of your own and a read-only token. They are write-only: this page never shows them again, and they go only to api.trello.com, never to the phone or the log. Step by step: docs/TRELLO.md.</p>
+        <div class="grid2">
+          <div class="field"><label for="trelloKey" data-i18n="s.trello.key">API key</label><input id="trelloKey" type="password" autocomplete="new-password" spellcheck="false">
+            <button class="btn sm" id="trelloKeyRemove" data-i18n="s.trello.removeKey" hidden>Remove the saved key</button></div>
+          <div class="field"><label for="trelloToken" data-i18n="s.trello.token">Token</label><input id="trelloToken" type="password" autocomplete="new-password" spellcheck="false">
+            <button class="btn sm" id="trelloTokenRemove" data-i18n="s.trello.removeToken" hidden>Remove the saved token</button></div>
+        </div>
+      </div>
+
       <div class="card" data-status="klipper.enabled" data-area="connections" id="klipperCard">
         <h3 data-i18n="s.klipper.title">Klipper printers</h3>
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="klipper.enabled" aria-labelledby="klipperEnabledLabel"><span></span></label> <span id="klipperEnabledLabel" data-i18n="s.klipper.enable">Read Klipper printers (for the Klipper printer widget)</span></div>
@@ -1391,6 +1403,7 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
 <script src="../panel/locale-zz-klipper.js"></script>
 <script src="../panel/locale-zz-octoprint.js"></script>
 <script src="../panel/locale-zz-websites.js"></script>
+<script src="../panel/locale-zz-trello.js"></script>
 <script src="../panel/locale-zz-pagepicture.js"></script>
 <script src="../panel/locale-zz-changelog.js"></script>
 <script src="../panel/locale-zz-ghstars.js"></script>
@@ -3655,6 +3668,29 @@ $('slackToken').oninput = () => {
   changed();
 };
 $('slackTokenRemove').onclick = () => { markRemoving(cfg.slack); cfg.slack.token = ''; $('slackToken').value = ''; renderSlack(); changed(); };
+// Trello: the key and the token are write-only like the Slack token ("keySet" and "tokenSet" instead); "Remove" sends an empty one
+function renderTrello() {
+  for (const [field, flag, id] of [['key', 'keySet', 'trelloKey'], ['token', 'tokenSet', 'trelloToken']]) {
+    const saved = !!cfg.trello[flag] && cfg.trello[field] !== '';
+    $(id).value = typeof cfg.trello[field] === 'string' ? cfg.trello[field] : '';
+    $(id).placeholder = saved ? '••••••••' : '';
+    $(id + 'Remove').hidden = !saved;
+  }
+}
+for (const [field, flag, id] of [['key', 'keySet', 'trelloKey'], ['token', 'tokenSet', 'trelloToken']]) {
+  const removing = 'removing' + field[0].toUpperCase() + field.slice(1);
+  $(id).oninput = () => {
+    if ($(id).value) cfg.trello[field] = $(id).value;
+    // emptied again: the stored one stays, unless it was removed first (Remove is hidden then) and stays removed
+    else if (cfg.trello[flag] && cfg.trello[removing]) cfg.trello[field] = '';
+    else delete cfg.trello[field];
+    changed();
+  };
+  $(id + 'Remove').onclick = () => {
+    Object.defineProperty(cfg.trello, removing, { value: true, writable: true, configurable: true, enumerable: false });
+    cfg.trello[field] = ''; $(id).value = ''; renderTrello(); changed();
+  };
+}
 // Remove was pressed for this section's saved secret: kept on the object but never saved (not enumerable), and gone with
 // it when the settings are loaded again. A redraw that shows Remove again (typing a new key, then something else
 // redrawing the form) must not turn an emptied field back into "keep the stored one".
@@ -4389,6 +4425,7 @@ const TRIGGERS = {
   'battery-low': { label: 'a device battery is below', value: '%', def: 20, match: 'any device (or: mouse|headset)' },
   'ping-high': { label: 'the network is slow', value: 'ms (or unreachable)', def: 150 },
   'website-down': { label: 'a website is down', match: 'any site (or: home|blog)' },
+  'trello-due': { label: 'a Trello card is due (today or overdue)', match: 'any board (or: work|home)' },
   always: { label: 'always (use the days and hours below)' },
 };
 const ACTIONS = { goto: 'show the page', notify: 'show a notification', push: 'push a value', shortcut: 'run a shortcut', night: 'show the night screen' };
@@ -5731,6 +5768,7 @@ function bindForm() {
   renderOctoPrint();
   renderWebsites();
   renderSlack();
+  renderTrello();
   renderOllamaKey();
   renderSlackScopes();
   renderClaudeDirs();
@@ -5899,6 +5937,7 @@ function fillDefaults() {
   cfg.charge ??= { enabled: false, min: 50, max: 80, method: 'ha' };
   cfg.steam ??= { enabled: false };
   cfg.slack ??= { enabled: false };
+  cfg.trello ??= { enabled: false };
   cfg.ollama ??= {};
   cfg.klipper ??= { enabled: false, printers: [] };
   cfg.bambu ??= { enabled: false, printers: [] };
