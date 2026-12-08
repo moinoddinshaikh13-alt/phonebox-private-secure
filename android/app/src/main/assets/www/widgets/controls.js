@@ -188,10 +188,11 @@ function microphoneMuteView(box, heading, options) {
   let working = false;
   let awaitingReading = false;
   let face = '';
+  const title = heading.textContent;
   const setInput = next => {
     input = next?.canControl !== false && typeof next?.muted === 'boolean' ? next : null;
-    const state = input ? tp(input.muted ? 'Muted' : 'Unmuted') : t('w.unavailable');
-    const name = options.title || input?.name || tp('Microphone');
+    const state = input ? t(input.muted ? 'w.microphoneMuted' : 'w.microphoneUnmuted') : t('w.unavailable');
+    const name = options.title || input?.name || title;
     caption.textContent = state;
     const nextFace = input && !input.muted ? 'mic' : 'mic-off';
     if (face !== nextFace) { glyph.replaceChildren(icon(nextFace)); face = nextFace; }
