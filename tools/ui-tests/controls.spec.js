@@ -83,6 +83,24 @@ test('mute-only microphone keeps an unplugged selected input unavailable', async
   await expect(toggle).not.toHaveAttribute('aria-pressed', /.+/);
 });
 
+test('a long microphone status stays visible in a compact tile', async ({ page }) => {
+  await page.addInitScript(() => { window.__phoneboxLanguages = ['nl']; });
+  await page.setViewportSize({ width: 568, height: 280 });
+  await show(page, 'microphone', { layout: 'mute', device: 'unplugged-mic' }, { w: 2, h: 2 });
+  const status = page.locator('.deck-mic-mute-status');
+  await expect(status).toHaveText('Niet beschikbaar');
+  await expect(status).toBeInViewport({ ratio: 1 });
+  expect(await status.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const button = el.closest('button').getBoundingClientRect();
+    return [...text.getClientRects()].every(rect =>
+      rect.left >= button.left && rect.right <= button.right
+      && rect.top >= button.top && rect.bottom <= button.bottom);
+  })).toBe(true);
+  expect(await status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('the Pages editor finds the microphone by searching for mute only', async ({ page }) => {
   await show(page, 'note', {}, { w: 2, h: 2 });
   await page.setViewportSize({ width: 1280, height: 900 });

@@ -218,7 +218,7 @@ function microphoneMuteView(box, heading, options) {
     }
   }, '', () => working || awaitingReading || !input);
   toggle.classList.add('deck-mic-mute-toggle');
-  if (options.title) toggle.append(h('span', 'deck-mic-mute-status', options.title));
+  if (options.title) toggle.append(h('span', 'deck-mic-mute-title', options.title));
   toggle.append(glyph, caption);
   box.classList.add('deck-mic-mute-only');
   heading.remove();

@@ -13,11 +13,11 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
     "strings": {"w.microphoneMuted":"Stumm","w.microphoneUnmuted":"Nicht stumm"}
   },
   "fr": {
-    "catalog": {"Mute only":"Sourdine seule","Microphone gain, mute and live activity, with a Mute only layout.":"Gain, sourdine et activité du microphone en direct, avec une disposition Sourdine seule."},
-    "strings": {"w.microphoneMuted":"En sourdine","w.microphoneUnmuted":"Actif"}
+    "catalog": {"Mute only":"Bouton de sourdine","Microphone gain, mute and live activity, with a Mute only layout.":"Réglez le gain, coupez le micro et suivez son activité en temps réel. Le bouton de sourdine permet de couper ou de réactiver le micro en un geste."},
+    "strings": {"w.microphoneMuted":"Micro coupé","w.microphoneUnmuted":"Micro activé"}
   },
   "es": {
-    "catalog": {"Mute only":"Solo silenciar","Microphone gain, mute and live activity, with a Mute only layout.":"Ganancia, silencio y actividad del micrófono en directo, con un diseño Solo silenciar."},
+    "catalog": {"Mute only":"Botón de silencio","Microphone gain, mute and live activity, with a Mute only layout.":"Ajusta la ganancia y consulta la actividad del micrófono en tiempo real. El botón de silencio permite silenciar o reactivar el micrófono con un toque."},
     "strings": {"w.microphoneMuted":"Silenciado","w.microphoneUnmuted":"Sin silenciar"}
   },
   "it": {
@@ -33,8 +33,8 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
     "strings": {"w.microphoneMuted":"Silenciado","w.microphoneUnmuted":"Não silenciado"}
   },
   "ro": {
-    "catalog": {"Mute only":"Doar dezactivare","Microphone gain, mute and live activity, with a Mute only layout.":"Amplificare, dezactivare și activitate în timp real a microfonului, cu un aspect doar pentru dezactivare."},
-    "strings": {"w.microphoneMuted":"Dezactivat","w.microphoneUnmuted":"Activ"}
+    "catalog": {"Mute only":"Comutator de sunet","Microphone gain, mute and live activity, with a Mute only layout.":"Reglează amplificarea și urmărește activitatea microfonului în timp real. Comutatorul pornește sau oprește sunetul microfonului la o atingere."},
+    "strings": {"w.microphoneMuted":"Fără sunet","w.microphoneUnmuted":"Cu sunet"}
   },
   "nl": {
     "catalog": {"Mute only":"Alleen dempen","Microphone gain, mute and live activity, with a Mute only layout.":"Microfoonversterking, dempen en live activiteit, met een indeling Alleen dempen."},

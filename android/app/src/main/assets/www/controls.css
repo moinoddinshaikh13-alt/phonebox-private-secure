@@ -13,7 +13,8 @@
 .deck-mic-mute-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .deck-mic-mute-icon { display: flex; }
 .deck-mic-mute-icon svg { width: clamp(18px, 32cqmin, 42px); height: clamp(18px, 32cqmin, 42px); }
-.deck-mic-mute-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-mic-mute-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-mic-mute-status { flex: none; max-width: 100%; overflow-wrap: anywhere; }
 
 /* Internet Radio: Grid + Horizontal Sliding Cards */
 .deck-radio-widget{display:flex;flex-direction:column;min-height:0}
