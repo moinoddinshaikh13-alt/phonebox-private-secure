@@ -2425,6 +2425,7 @@ export function buildLayout() {
     pausedPageId = null;
   }
   buildDots();
+  applyCustomFont(); // the widgets drawn now decide whether the custom font is needed
   curPage = -1;
   goPage(idx, true);
   requestAnimationFrame(() => setActive(true));
@@ -4016,6 +4017,65 @@ function applyWallpaper(w = {}) {
   } else if (rev !== wallpaperWant) loadWallpaper(rev);
 }
 
+// The custom font (Appearance › Font): one uploaded font file, for the widgets whose appearance font is Custom
+// (appearance.js names it "PB Custom"). It is fetched here, with the panel header a stylesheet's own request could not
+// carry, and registered once it has loaded; until then, and without one, those widgets keep the original font. A load
+// that fails is tried again, later each time, like the wallpaper's.
+let customFontRev = null;   // the revision in use
+let customFontWant = null;  // the revision being loaded
+let customFontFace = null;
+let customFontRetry = 0, customFontWait = 0;
+
+function dropCustomFont() {
+  if (customFontFace) document.fonts.delete(customFontFace);
+  customFontFace = customFontRev = null;
+  document.documentElement.removeAttribute('data-custom-font');
+}
+async function loadCustomFont(font) {
+  const rev = font.rev;
+  if (rev !== customFontWant) customFontWait = 0;
+  customFontWant = rev;
+  clearTimeout(customFontRetry);
+  try {
+    const r = await fetch(`${API}/font?v=${encodeURIComponent(rev)}`, { headers: PANEL_HEADERS });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const bytes = await r.arrayBuffer();
+    // a variable font draws every weight itself; any other is the regular weight, and the browser thickens bold
+    let face;
+    try { face = new FontFace('PB Custom', bytes, font.variable ? { weight: '1 1000' } : {}); }
+    catch (_) { face = new FontFace('PB Custom', bytes); } // a WebView without weight ranges (before Chromium 62)
+    await face.load();
+    if (customFontWant !== rev) return;
+    dropCustomFont();
+    document.fonts.add(face);
+    document.documentElement.setAttribute('data-custom-font', ''); // appearance.css applies it from now on
+    customFontFace = face;
+    customFontRev = rev;
+    customFontWant = null;
+    customFontWait = 0;
+  } catch (_) {
+    if (customFontWant !== rev) return;
+    customFontWait = Math.min(300_000, customFontWait ? customFontWait * 2 : 5_000);
+    customFontRetry = setTimeout(() => { if (customFontWant === rev) loadCustomFont(font); }, customFontWait);
+  }
+}
+// a widget the layout has drawn uses Custom font: only then is the file (up to 4 MB) downloaded. buildLayout asks
+// again, so a widget that only shows once the phone is turned starts the download then.
+function customFontUsed() {
+  return mounted.some((m) => m.ctx.appearance?.font === 'custom');
+}
+function applyCustomFont() {
+  const font = cfg.customFont;
+  const stop = () => { customFontWant = null; clearTimeout(customFontRetry); customFontWait = 0; };
+  if (!font?.rev || typeof FontFace === 'undefined' || !document.fonts || !customFontUsed()) { stop(); dropCustomFont(); return; }
+  if (font.rev === customFontRev) stop(); // back to the font in use while another was loading
+  else if (font.rev !== customFontWant) {
+    // another file: the old one goes now, so a new one that fails to load leaves the original font, not the old file
+    dropCustomFont();
+    loadCustomFont(font);
+  }
+}
+
 function applyTheme() {
   const theme = cfg.display?.theme;
   const name = ['amoled', 'midnight', 'warm', 'graphite', 'white', 'instrument', 'terminal', 'neumorphism', 'depth'].includes(theme) ? theme : 'default';
@@ -4045,6 +4105,7 @@ export function applyDisplay() {
   artTint = d.artTint !== false;
   if (before !== DEFAULT_AMBIENT || beforeTint !== artTint || !artTint) setAmbient(artTint ? currentArtColor : null);
   applyWallpaper(d.wallpaper);
+  applyCustomFont();
   const fill = d.widgetFill ?? 100;
   document.body.style.setProperty('--global-tile-fill', String(Math.max(0, Math.min(100, fill)) / 100));
   document.body.classList.toggle('no-shadows', d.noShadows === true);
