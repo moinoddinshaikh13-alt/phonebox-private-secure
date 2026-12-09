@@ -6526,12 +6526,26 @@ navigator.permissions?.query({ name: 'local-fonts' })
 
 // One file is sent, so one face stands for its family: Regular, or the upright face nearest to it. A variable
 // font lists each named instance as a face of the same file, so any of them brings every weight.
+// Nearest weight goes the way CSS matches a missing 400: 500 first, then lighter, then heavier.
+const LOCAL_FONT_WEIGHT_ORDER = [400, 500, 300, 200, 100, 600, 700, 800, 900];
+function localFontWeight(s) {
+  const w = s.replace(/[\s_-]/g, '');
+  if (/thin|hairline/.test(w)) return 100;
+  if (/(extra|ultra)light/.test(w)) return 200;
+  if (/(semi|demi)bold/.test(w)) return 600;
+  if (/(extra|ultra)bold/.test(w)) return 800;
+  if (/black|heavy/.test(w)) return 900;
+  if (/light/.test(w)) return 300;
+  if (/medium/.test(w)) return 500;
+  if (/bold/.test(w)) return 700;
+  return 400;
+}
 function localFontRank(style) {
   const s = String(style || '').toLowerCase();
   if (s === 'regular') return 0;
-  return (/italic|oblique/.test(s) ? 100 : 0)
-    + (/condensed|narrow|compressed|crammed|tight|wide|extended|expanded/.test(s) ? 10 : 0)
-    + (/^(book|roman|normal|text|medium)$/.test(s) ? 1 : 2);
+  return (/italic|oblique/.test(s) ? 1000 : 0)
+    + (/condensed|narrow|compressed|crammed|tight|wide|extended|expanded/.test(s) ? 100 : 0)
+    + LOCAL_FONT_WEIGHT_ORDER.indexOf(localFontWeight(s)) * 2 + 1;
 }
 function groupLocalFonts(fonts) {
   const families = new Map();
@@ -6587,14 +6601,19 @@ function localFontPicker() {
     }
     none.style.display = shown ? 'none' : '';
   };
+  // Reading a file takes a moment: when another family is chosen meanwhile, the last choice wins.
+  let chosen = 0;
   const choose = async (row) => {
+    const mine = ++chosen;
     let blob;
     try {
       const found = await checkLocalFont(row.entry);
       mark(row, found);
+      if (mine !== chosen) return;
       if (found.problem) { toast(t(found.problem), true); return; }
       blob = await row.entry.face.blob();
-    } catch (err) { toast(err.message || t('s.k.uploadFailed'), true); return; }
+    } catch (err) { if (mine === chosen) toast(err.message || t('s.k.uploadFailed'), true); return; }
+    if (mine !== chosen) return;
     open(false);
     sendCustomFont('POST', blob);
   };

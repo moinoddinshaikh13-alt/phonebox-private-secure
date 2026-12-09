@@ -177,6 +177,9 @@ const installedFonts = () => {
     return new Blob([bytes]);
   };
   const face = (family, style, blob) => ({ family, style, fullName: family + ' ' + style, postscriptName: (family + '-' + style).replace(/ /g, ''), blob: async () => blob });
+  // Kappa's file reads at once for the background check, then waits for window.kappaGate when chosen
+  let kappaReads = 0;
+  const kappa = { ...face('Kappa', 'Regular'), blob: async () => { if (++kappaReads > 1) await window.kappaGate; return file(90); } };
   const variable = file(60, ['glyf', 'fvar']);
   window.queryLocalFonts = async () => [
     face('Alpha', 'Bold Italic', file(42)), face('Alpha', 'Bold', file(41)), face('Alpha', 'Regular', file(40)),
@@ -184,6 +187,8 @@ const installedFonts = () => {
     face('Delta', 'Italic', file(51)), face('Delta', 'Medium', file(50)),
     face('Gamma', 'Regular', file(70, [], 0x74746366)),
     face('Huge', 'Regular', file(4 * 1024 * 1024 + 1)),
+    kappa,
+    face('Zeta', 'Black', file(81)), face('Zeta', 'Light', file(80)),
   ];
 };
 
@@ -195,7 +200,7 @@ test('installed fonts are listed by family, searched, and the chosen one is sent
   await controls.getByRole('button', { name: 'Installed fonts…', exact: true }).click();
   await expect(box).toBeVisible();
   const rows = box.locator('.local-font-row');
-  await expect(rows.locator('.local-font-name')).toHaveText(['Alpha', 'Beta VF', 'Delta', 'Gamma', 'Huge']);
+  await expect(rows.locator('.local-font-name')).toHaveText(['Alpha', 'Beta VF', 'Delta', 'Gamma', 'Huge', 'Kappa', 'Zeta']);
   // each row is drawn in its own family
   expect(await rows.nth(1).locator('.local-font-name').evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"?Beta VF"?,/);
   // what the agent would refuse is greyed out with the reason; a variable font says so
@@ -207,7 +212,7 @@ test('installed fonts are listed by family, searched, and the chosen one is sent
   await expect(rows.nth(0)).toBeEnabled();
 
   const search = box.getByRole('searchbox', { name: 'Search installed fonts' });
-  await search.fill('ETA');
+  await search.fill('bETA');
   await expect(rows.filter({ visible: true }).locator('.local-font-name')).toHaveText(['Beta VF']);
   await search.fill('zzz');
   await expect(rows.filter({ visible: true })).toHaveCount(0);
@@ -232,6 +237,16 @@ test('installed fonts are listed by family, searched, and the chosen one is sent
   await editor.locator('.custom-font-controls').getByRole('button', { name: 'Installed fonts…', exact: true }).click();
   await editor.locator('.local-font-row').first().click();
   await expect.poll(() => page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40]);
+
+  // Kappa is still being read when Zeta is chosen: Zeta wins, and Kappa is not sent once its read ends.
+  // Zeta has no Regular either: Light is nearer to it than Black, whichever is listed first.
+  await page.evaluate(() => { window.kappaGate = new Promise((r) => { window.openKappa = r; }); });
+  await editor.locator('.custom-font-controls').getByRole('button', { name: 'Installed fonts…', exact: true }).click();
+  await editor.locator('.local-font-row').nth(5).click();
+  await editor.locator('.local-font-row').nth(6).click();
+  await expect.poll(() => page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80]);
+  await page.evaluate(() => { window.openKappa(); return new Promise((r) => setTimeout(r, 300)); });
+  expect(await page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80]);
 });
 
 test('a browser without the Local Font Access API offers only the file', async ({ page }) => {
