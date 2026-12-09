@@ -247,6 +247,15 @@ test('installed fonts are listed by family, searched, and the chosen one is sent
   await expect.poll(() => page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80]);
   await page.evaluate(() => { window.openKappa(); return new Promise((r) => setTimeout(r, 300)); });
   expect(await page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80]);
+
+  // a file chosen while Kappa is still being read wins too: Kappa is not sent after it once its read ends
+  await page.evaluate(() => { window.kappaGate = new Promise((r) => { window.openKappa = r; }); });
+  await editor.locator('.custom-font-controls').getByRole('button', { name: 'Installed fonts…', exact: true }).click();
+  await editor.locator('.local-font-row').nth(5).click();
+  await page.locator('#customFontFile').setInputFiles({ name: 'mine.ttf', mimeType: 'font/ttf', buffer: Buffer.alloc(33) });
+  await expect.poll(() => page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80, 33]);
+  await page.evaluate(() => { window.openKappa(); return new Promise((r) => setTimeout(r, 300)); });
+  expect(await page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80, 33]);
 });
 
 test('a browser without the Local Font Access API offers only the file', async ({ page }) => {

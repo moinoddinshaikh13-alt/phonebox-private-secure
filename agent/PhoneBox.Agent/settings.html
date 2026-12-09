@@ -6601,19 +6601,18 @@ function localFontPicker() {
     }
     none.style.display = shown ? 'none' : '';
   };
-  // Reading a file takes a moment: when another family is chosen meanwhile, the last choice wins.
-  let chosen = 0;
+  // Reading a file takes a moment: when another family, a file or Remove is chosen meanwhile, the last choice wins.
   const choose = async (row) => {
-    const mine = ++chosen;
+    const mine = ++customFontChoice;
     let blob;
     try {
       const found = await checkLocalFont(row.entry);
       mark(row, found);
-      if (mine !== chosen) return;
+      if (mine !== customFontChoice) return;
       if (found.problem) { toast(t(found.problem), true); return; }
       blob = await row.entry.face.blob();
-    } catch (err) { if (mine === chosen) toast(err.message || t('s.k.uploadFailed'), true); return; }
-    if (mine !== chosen) return;
+    } catch (err) { if (mine === customFontChoice) toast(err.message || t('s.k.uploadFailed'), true); return; }
+    if (mine !== customFontChoice) return;
     open(false);
     sendCustomFont('POST', blob);
   };
@@ -6676,7 +6675,10 @@ async function refreshCustomFont() {
 }
 // In the queue with Save and the pictures, so each request carries the settings version the one before it returned:
 // a font chosen while a save is under way waits for it instead of failing as a conflict.
+// Each choice (a file, an installed font, Remove) counts, so an installed font still being read is dropped by any later one.
+let customFontChoice = 0;
 function sendCustomFont(method, body) {
+  customFontChoice++;
   return queuePicture(async () => {
     const headers = {};
     if (body) headers['Content-Type'] = 'application/octet-stream';
