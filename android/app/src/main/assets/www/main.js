@@ -1221,6 +1221,57 @@ export const mediaPosMs = (m, now = performance.now()) => {
   const pos = (Number(m.posMs) || 0) + elapsed;
   return m.durMs > 0 ? Math.min(m.durMs, Math.max(0, pos)) : Math.max(0, pos);
 };
+// the same song in two readings: two songs can share a title ("Intro"), so the artist, album and length count too
+const sameSong = (a, b) => a.title === b.title && a.app === b.app && a.artist === b.artist && a.album === b.album
+  && a.durMs === b.durMs && !!a.phone === !!b.phone;
+const PLAY_HOLD_MS = 2500;
+/** Play/pause was tapped: the button switches now and holds that state while the player catches up (see mediaFrom).
+ * Returns the hold, for endPlayHold, or 0 when there is no song to switch. */
+export function tapPlayPause() {
+  if (!media) return 0;
+  const now = performance.now();
+  // what the player last reported, its state and its position: a tap while a hold is pending keeps the one the hold
+  // has, also just after its deadline (it is cleared 50 ms later), so a tapped state is never taken for a reported one
+  const real = media.playHold && media.playReal ? media.playReal : { playing: !!media.playing, posMs: media.posMs, at: media.at };
+  media.posMs = mediaPosMs(media, now);
+  media.playing = !media.playing;
+  media.at = now;
+  media.playReal = real;
+  const hold = media.playHold = now + PLAY_HOLD_MS;
+  // a reading may never follow (the phone's own player reports only changes): the hold must end by itself
+  setTimeout(() => endPlayHold(hold), PLAY_HOLD_MS + 50);
+  return hold;
+}
+const SEEK_HOLD_MS = 2500;
+/** The user moved the song to [ms]: shown at once and held until the player's readings have it (see mediaFrom). The
+ * seek is kept apart from playReal, the reported state a pending play/pause hold falls back to: endPlayHold takes
+ * whichever of the two is newer, so a report from before the seek never moves the song back. */
+export function seekMedia(ms) {
+  if (!media) return;
+  const now = performance.now();
+  media.posMs = ms;
+  media.at = now;
+  media.hold = now + SEEK_HOLD_MS;
+  media.seek = { posMs: ms, at: now };
+}
+// where the last seek put [m], counted on in the state the player reported (a paused song stays where it was moved to)
+const seekPosMs = (m, playing, now) => mediaPosMs({ ...m, playing, posMs: m.seek.posMs, at: m.seek.at }, now);
+/** Ends [hold] and shows the state the player last reported; nothing if a newer tap or a reading that agreed ended it. */
+export function endPlayHold(hold) {
+  if (!hold || media?.playHold !== hold) return;
+  media.playHold = 0;
+  const real = media.playReal;
+  media.playReal = null;
+  if (real) {
+    // counted from the player's own report, not from the tapped state: a paused song stays where it paused. A seek
+    // made after that report is newer, and the song stays where it was moved to.
+    const now = performance.now();
+    media.posMs = media.seek && media.seek.at > real.at ? seekPosMs(media, real.playing, now) : mediaPosMs({ ...media, ...real }, now);
+    media.playing = real.playing;
+    media.at = now;
+  }
+  emit('state');
+}
 // The next sample of the same track is not trusted blindly: the bar is counted on the phone between samples, and each
 // sample is a second old and read at a slightly different moment, so taking it as is makes the time stutter. A bar
 // within 0.3 s of the sample stays as it is, up to 1.5 s off it moves 30 % of the way, and anything bigger (a seek, a
@@ -1229,14 +1280,25 @@ export function mediaFrom(prev, m) {
   if (!m) return null;
   const next = { ...m, at: mediaSampleAt(m) };
   const now = performance.now();
+  // just after play/pause was tapped the player may still report its old state for a moment: keep the tapped state
+  // (and its position) until a sample agrees with it, the song changes or the hold runs out. The sample, state and
+  // position, is kept as playReal: it is what the widget shows when the hold ends without another one (see tapPlayPause)
+  if (prev?.playHold > now && prev.playing !== m.playing && sameSong(prev, m)) {
+    // a seek being held keeps its position over a sample that does not have it yet, as below: the hold ends there
+    const seek = prev.hold > now && prev.seek ? seekPosMs(prev, !!prev.playReal?.playing, now) : null;
+    const playReal = seek !== null && Math.abs(mediaPosMs(next, now) - seek) >= 1500
+      ? { playing: !!m.playing, posMs: seek, at: now }
+      : { playing: !!m.playing, posMs: next.posMs, at: next.at };
+    return { ...next, playing: prev.playing, posMs: mediaPosMs(prev, now), at: now, playHold: prev.playHold, playReal, hold: prev.hold, seek: prev.seek };
+  }
   // just after the user moved the position bar the agent's samples still hold the old position for a moment: keep the
   // chosen one until a sample agrees with it (or the hold runs out)
   if (prev?.hold > now && prev.title === m.title && prev.app === m.app) {
     const target = mediaPosMs(prev, now);
     if (Math.abs(mediaPosMs(next, now) - target) >= 1500) {
       return mediaRate(prev) === mediaRate(next)
-        ? { ...next, posMs: prev.posMs, at: prev.at, hold: prev.hold }
-        : { ...next, posMs: target, at: now, hold: prev.hold };
+        ? { ...next, posMs: prev.posMs, at: prev.at, hold: prev.hold, seek: prev.seek }
+        : { ...next, posMs: target, at: now, hold: prev.hold, seek: prev.seek };
     }
   }
   if (!prev || !prev.playing || !m.playing || prev.title !== m.title || prev.app !== m.app || prev.durMs !== m.durMs || mediaRate(prev) !== mediaRate(next)) return next;
