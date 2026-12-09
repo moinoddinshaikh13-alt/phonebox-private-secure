@@ -746,7 +746,7 @@ object State(IServiceProvider sp, long? ev, bool includeAndroid = true, string? 
         pushVersion = push.Version,
         evSeq = push.Seq,
         events = ev is { } since ? push.Since(since).Where(e => e.Reaches(device)).ToList() : [],
-        pc = sp.GetRequiredService<SystemMonitor>().Snapshot(),
+        pc = sp.GetRequiredService<SystemMonitor>().Read(), // a panel reads it: GPU data is wanted (#1474)
         // the last reading only: a widget that shows the media asks for fresh ones through GET /api/media (#523)
         media = sp.GetRequiredService<ControlDeck>().EffectiveMedia(sp.GetRequiredService<MediaMonitor>().Peek()),
         audio = sp.GetRequiredService<AudioControl>().Snapshot(),
