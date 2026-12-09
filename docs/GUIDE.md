@@ -13,8 +13,10 @@ Existing layouts keep their original appearance. See the [appearance guide](APPE
 
 **OLED burn-in protection** (since 0.9.9), under **Settings → General → OLED burn-in protection**:
 
-- move the panel by a few pixels every 2 minutes (and the night clock around the screen);
-- dim the panel after a set time without a touch. The touch that brightens it again does not press anything.
+- Turn on pixel shift to move the panel every two minutes. **Pixel shift distance** defaults to **2 px** and moves the whole panel.
+  Choose **4 px** or **8 px** to move the widgets farther while keeping the page navigation and approval buttons in place.
+  The night clock keeps its usual drift at all three distances.
+- Dim the panel after a set time without a touch. The touch that brightens it again does not press anything.
 
 The AMOLED black theme and the night screen help too.
 

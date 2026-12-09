@@ -2711,7 +2711,9 @@ export function togglePagePaused() {
 
 export function buildDots() {
   const dots = $('dots');
-  if (pages.length < 2) {
+  const hasPageDots = pages.length > 1;
+  document.body.classList.toggle('has-page-dots', hasPageDots);
+  if (!hasPageDots) {
     pagePauseBtn = pageAllBtn = null;
     dots.replaceChildren();
     dots.classList.remove('paused');
@@ -3864,7 +3866,7 @@ window.onAndroidSensor = (kind, value) => {
 };
 
 // ---------------------------------------------------------------- OLED burn-in protection
-// Pixel shift (display.pixelShift): every 2 minutes the panel steps along a small loop, at most 2 px from its place, so
+// Pixel shift (display.pixelShift): every 2 minutes the panel steps along a small loop, so
 // edges and text don't sit on the same pixels all day; the night clock, the most static thing on screen, drifts further.
 // Idle dim (display.idleDimMin): after that many minutes without a touch, page switch, notification or prompt, a dark
 // layer covers the panel. Like waking the night screen, the touch that brightens it does nothing else.
@@ -3872,6 +3874,7 @@ const SHIFT = [[0, 0], [1, 0], [2, 1], [1, 2], [0, 2], [-1, 1], [-2, 0], [-1, -1
 const NIGHT_SHIFT = [[0, 0], [4, -3], [-4, 3], [3, 4], [-4, -2], [2, -4], [-2, 2], [4, 1], [-3, -4], [1, 3]]; // vmin
 const SHIFT_MS = 120_000;
 let shiftStep = -1;
+let shiftDistance = 2;
 let lastWake = Date.now();
 export let dimmed = false;
 
@@ -3901,17 +3904,22 @@ function wakeFromDim() {
 export function applyBurnIn() {
   const d = cfg.display || {};
   const shift = d.pixelShift === true && !PREVIEW;
+  const distance = d.pixelShiftDistance === 4 || d.pixelShiftDistance === 8 ? d.pixelShiftDistance : 2;
   document.body.classList.toggle('shifted', shift);
+  document.body.classList.toggle('shifted-grid', shift && distance > 2);
   const step = shift ? Math.floor(Date.now() / SHIFT_MS) % SHIFT.length : -1;
-  if (step !== shiftStep) {
+  if (step !== shiftStep || distance !== shiftDistance) {
     shiftStep = step;
+    shiftDistance = distance;
     const [x, y] = step < 0 ? [0, 0] : SHIFT[step];
     const [nx, ny] = step < 0 ? [0, 0] : NIGHT_SHIFT[step];
     const root = document.documentElement.style;
-    root.setProperty('--shift-x', `${x}px`);
-    root.setProperty('--shift-y', `${y}px`);
-    root.setProperty('--night-x', `${nx}vmin`);
-    root.setProperty('--night-y', `${ny}vmin`);
+    root.setProperty('--shift-distance', `${distance}px`);
+    root.setProperty('--shift-x', `${x * distance / 2}px`);
+    root.setProperty('--shift-y', `${y * distance / 2}px`);
+    // At 2 px the body still supplies the clock's panel offset. Add it here for the larger grid-only shifts.
+    root.setProperty('--night-x', distance === 2 ? `${nx}vmin` : `calc(${nx}vmin + ${x}px)`);
+    root.setProperty('--night-y', distance === 2 ? `${ny}vmin` : `calc(${ny}vmin + ${y}px)`);
   }
   const after = Math.max(0, Math.floor(+d.idleDimMin || 0)) * 60_000;
   const dim = after > 0 && !PREVIEW && !nightOn && $('approval').hidden
