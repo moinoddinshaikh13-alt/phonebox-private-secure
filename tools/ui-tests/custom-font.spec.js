@@ -155,3 +155,132 @@ test('choosing Custom font shows the file picker right under Font', async ({ pag
   await editor.getByRole('combobox', { name: 'Font', exact: true }).selectOption('mono');
   await expect(editor.locator('.custom-font-controls')).toHaveCount(0);
 });
+
+// The installed fonts (Local Font Access API), with a made-up list in place of the computer's own.
+async function openCustomFont(page, fonts) {
+  if (fonts) await page.addInitScript(fonts);
+  await page.goto('/settings/#general');
+  await expect(page.locator('#save')).toBeVisible();
+  const editor = page.locator('#appearanceSettings');
+  await editor.getByRole('combobox', { name: 'Font', exact: true }).selectOption('custom');
+  return editor.locator('.custom-font-controls');
+}
+
+const installedFonts = () => {
+  // a table directory is all the page reads: the signature, then one 16-byte record per table
+  const file = (size, tags = ['glyf'], signature = 0x00010000) => {
+    const bytes = new Uint8Array(Math.max(size, 12 + tags.length * 16));
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, signature);
+    view.setUint16(4, tags.length);
+    tags.forEach((tag, i) => { for (let j = 0; j < 4; j++) bytes[12 + i * 16 + j] = tag.charCodeAt(j); });
+    return new Blob([bytes]);
+  };
+  const face = (family, style, blob) => ({ family, style, fullName: family + ' ' + style, postscriptName: (family + '-' + style).replace(/ /g, ''), blob: async () => blob });
+  // Kappa's file reads at once for the background check, then waits for window.kappaGate when chosen
+  let kappaReads = 0;
+  const kappa = { ...face('Kappa', 'Regular'), blob: async () => { if (++kappaReads > 1) await window.kappaGate; return file(90); } };
+  const variable = file(60, ['glyf', 'fvar']);
+  window.queryLocalFonts = async () => [
+    face('Alpha', 'Bold Italic', file(42)), face('Alpha', 'Bold', file(41)), face('Alpha', 'Regular', file(40)),
+    face('Beta VF', 'Black', variable), face('Beta VF', 'Light', variable),
+    face('Delta', 'Italic', file(51)), face('Delta', 'Medium', file(50)),
+    face('Gamma', 'Regular', file(70, [], 0x74746366)),
+    face('Huge', 'Regular', file(4 * 1024 * 1024 + 1)),
+    kappa,
+    face('Zeta', 'Black', file(81)), face('Zeta', 'Light', file(80)),
+  ];
+};
+
+test('installed fonts are listed by family, searched, and the chosen one is sent like an uploaded file', async ({ page }) => {
+  const controls = await openCustomFont(page, installedFonts);
+  const editor = page.locator('#appearanceSettings');
+  const box = editor.locator('.local-fonts');
+  await expect(box).toBeHidden();
+  await controls.getByRole('button', { name: 'Installed fonts…', exact: true }).click();
+  await expect(box).toBeVisible();
+  const rows = box.locator('.local-font-row');
+  await expect(rows.locator('.local-font-name')).toHaveText(['Alpha', 'Beta VF', 'Delta', 'Gamma', 'Huge', 'Kappa', 'Zeta']);
+  // each row is drawn in its own family
+  expect(await rows.nth(1).locator('.local-font-name').evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/^"?Beta VF"?,/);
+  // what the agent would refuse is greyed out with the reason; a variable font says so
+  await expect(rows.nth(1).locator('.local-font-note')).toHaveText('Variable');
+  await expect(rows.nth(3)).toBeDisabled();
+  await expect(rows.nth(3).locator('.local-font-note')).toHaveText('Font collection (.ttc), not supported');
+  await expect(rows.nth(4)).toBeDisabled();
+  await expect(rows.nth(4).locator('.local-font-note')).toHaveText('Larger than 4 MB');
+  await expect(rows.nth(0)).toBeEnabled();
+
+  const search = box.getByRole('searchbox', { name: 'Search installed fonts' });
+  await search.fill('bETA');
+  await expect(rows.filter({ visible: true }).locator('.local-font-name')).toHaveText(['Beta VF']);
+  await search.fill('zzz');
+  await expect(rows.filter({ visible: true })).toHaveCount(0);
+  await expect(box.getByText('No font matches.')).toBeVisible();
+  await search.fill('');
+
+  await page.evaluate(() => {
+    window.sentFonts = [];
+    const demoFetch = window.fetch;
+    window.fetch = (input, init = {}) => {
+      if (String(input).endsWith('/api/settings/font') && init.method === 'POST')
+        window.sentFonts.push({ size: init.body.size, type: new Headers(init.headers).get('Content-Type') });
+      return demoFetch(input, init);
+    };
+  });
+  // Delta has no Regular: its upright face stands for it, not the italic
+  await rows.nth(2).click();
+  await expect(box).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.sentFonts)).toEqual([{ size: 50, type: 'application/octet-stream' }]);
+  // the list is kept: opening it again asks the browser nothing, and Regular wins over the bold faces
+  await page.evaluate(() => { window.queryLocalFonts = () => { throw new Error('asked again'); }; });
+  await editor.locator('.custom-font-controls').getByRole('button', { name: 'Installed fonts…', exact: true }).click();
+  await editor.locator('.local-font-row').first().click();
+  await expect.poll(() => page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40]);
+
+  // Kappa is still being read when Zeta is chosen: Zeta wins, and Kappa is not sent once its read ends.
+  // Zeta has no Regular either: Light is nearer to it than Black, whichever is listed first.
+  await page.evaluate(() => { window.kappaGate = new Promise((r) => { window.openKappa = r; }); });
+  await editor.locator('.custom-font-controls').getByRole('button', { name: 'Installed fonts…', exact: true }).click();
+  await editor.locator('.local-font-row').nth(5).click();
+  await editor.locator('.local-font-row').nth(6).click();
+  await expect.poll(() => page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80]);
+  await page.evaluate(() => { window.openKappa(); return new Promise((r) => setTimeout(r, 300)); });
+  expect(await page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80]);
+
+  // a file chosen while Kappa is still being read wins too: Kappa is not sent after it once its read ends
+  await page.evaluate(() => { window.kappaGate = new Promise((r) => { window.openKappa = r; }); });
+  await editor.locator('.custom-font-controls').getByRole('button', { name: 'Installed fonts…', exact: true }).click();
+  await editor.locator('.local-font-row').nth(5).click();
+  await page.locator('#customFontFile').setInputFiles({ name: 'mine.ttf', mimeType: 'font/ttf', buffer: Buffer.alloc(33) });
+  await expect.poll(() => page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80, 33]);
+  await page.evaluate(() => { window.openKappa(); return new Promise((r) => setTimeout(r, 300)); });
+  expect(await page.evaluate(() => window.sentFonts.map((f) => f.size))).toEqual([50, 40, 80, 33]);
+});
+
+test('a browser without the Local Font Access API offers only the file', async ({ page }) => {
+  const controls = await openCustomFont(page, () => { delete Window.prototype.queryLocalFonts; delete window.queryLocalFonts; });
+  await expect(controls.getByRole('button', { name: 'Choose a font file…', exact: true })).toBeVisible();
+  await expect(controls.locator('.custom-font-local')).toHaveCount(0);
+  await expect(page.locator('#appearanceSettings .local-fonts')).toHaveCount(0);
+});
+
+test('when the browser refuses the installed fonts, the list stays shut and the file button stays', async ({ page }) => {
+  const controls = await openCustomFont(page, () => {
+    window.fontPermission = 'prompt';
+    window.queryLocalFonts = async () => { throw new DOMException('denied', 'NotAllowedError'); };
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (d) => (d.name === 'local-fonts' ? Promise.resolve({ state: window.fontPermission }) : query(d));
+  });
+  const installed = controls.getByRole('button', { name: 'Installed fonts…', exact: true });
+  // a prompt that was only dismissed can be asked again
+  await installed.click();
+  await expect(page.locator('#toast')).toContainText('The browser did not share the installed fonts.');
+  await expect(page.locator('#appearanceSettings .local-fonts')).toBeHidden();
+  await expect(installed).toBeVisible();
+  // once it is denied for good, asking is pointless
+  await page.evaluate(() => { window.fontPermission = 'denied'; });
+  await installed.click();
+  await expect(installed).toBeHidden();
+  await expect(controls.getByRole('button', { name: 'Choose a font file…', exact: true })).toBeVisible();
+});

@@ -239,6 +239,14 @@ file, up to 4 MB, not a font collection. There is one file, shared by every plac
 next to `config.json` as `custom-font.<ext>`, is saved at once like the wallpaper, and reaches the phone over USB and
 over paired Wi-Fi.
 
+In Chrome and Edge, **Installed fonts…** next to it lists the fonts installed on the computer instead, each drawn in
+itself, with a search box (the browser asks for permission first; Firefox has no such list, so there the file button
+is the way). Choosing a family sends one of its files the same way: a variable font whole, otherwise the regular
+face, or the upright face nearest to it when there is none (Medium, then the lighter weights, then the bolder ones;
+an italic only when the family has nothing else). Families marked **Variable** bring all their weights; font collections (`.ttc`) and files over 4 MB are greyed
+out. The chosen font file is copied to the agent and to the phone, like an uploaded one: some installed fonts are
+licensed for that computer only, so check the font's licence first.
+
 - A variable font brings all its weights. With a single-weight file the phone draws bold itself, from that one weight.
 - Until the font has loaded, every widget keeps its own font and the theme's. Characters the font lacks use the
   theme's font (the terminal theme's monospace) or the panel's.
