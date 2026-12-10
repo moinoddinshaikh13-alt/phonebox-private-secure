@@ -3913,6 +3913,55 @@ window.onAndroidSensor = (kind, value) => {
   }
 };
 
+// ---------------------------------------------------------------- collapsed cards (older WebViews)
+// Chromium 119 in an Android 7 tablet's WebView can lose the layout of a card's content when a tap re-renders it (the
+// first tap on a Discord or OBS card after the panel loads): everything inside then measures 0 x 0 and the card is
+// drawn empty while its buttons still answer taps. Reading offsetHeight does not bring it back; hiding the card for one
+// synchronous layout does. So the tapped card is measured before the tap and, for a few seconds after it, again after
+// each change to its content (a reply can take a round trip); a card that had something drawn and now has nothing gets
+// that fresh layout. Only cards that collapse after a tap are touched, so other browsers never see it.
+// A child with display: contents has no box of its own (the timer cards' .timer-layout below 3:2): look at its children.
+const drawn = (el) => {
+  for (const child of el.children) {
+    const r = child.getBoundingClientRect();
+    if (r.width || r.height) return true;
+    if (!child.getClientRects().length && getComputedStyle(child).display === 'contents' && drawn(child)) return true;
+  }
+  return false;
+};
+let collapseWatch = null;
+const stopCollapseWatch = () => {
+  if (!collapseWatch) return;
+  collapseWatch.observer.disconnect();
+  clearTimeout(collapseWatch.timer);
+  cancelAnimationFrame(collapseWatch.frame);
+  collapseWatch = null;
+};
+document.addEventListener('pointerdown', (e) => {
+  stopCollapseWatch();
+  const cards = [];
+  for (let card = e.target instanceof Element ? e.target.closest('.w') : null; card; card = card.parentElement?.closest('.w')) {
+    if (drawn(card)) cards.push(card);
+  }
+  if (!cards.length) return;
+  const check = () => {
+    if (!collapseWatch) return;
+    collapseWatch.frame = 0;
+    for (const card of cards) {
+      if (!card.isConnected || !card.children.length || drawn(card)) continue;
+      const display = card.style.display;
+      card.style.display = 'none';
+      void card.offsetHeight;
+      card.style.display = display;
+    }
+  };
+  const observer = new MutationObserver(() => {
+    if (collapseWatch && !collapseWatch.frame) collapseWatch.frame = requestAnimationFrame(check);
+  });
+  for (const card of cards) observer.observe(card, { childList: true, subtree: true });
+  collapseWatch = { observer, frame: 0, timer: setTimeout(stopCollapseWatch, 5000) };
+}, { capture: true, passive: true });
+
 // ---------------------------------------------------------------- OLED burn-in protection
 // Pixel shift (display.pixelShift): every 2 minutes the panel steps along a small loop, so
 // edges and text don't sit on the same pixels all day; the night clock, the most static thing on screen, drifts further.
