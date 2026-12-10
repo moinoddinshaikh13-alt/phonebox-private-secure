@@ -189,11 +189,16 @@ export async function safeFetch(url, opts = {}) {
 
 export async function api(path, method = 'GET', timeout = 2500) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), timeout);
   // The deadline rejects the caller itself instead of only aborting the request. Aborting is not enough: a body
   // that started arriving can leave the read pending after the signal fires, and a caller waiting on it never
   // reaches its own finally - that is what left the approval poll switched off for good.
-  const deadline = new Promise((_, fail) => setTimeout(() => fail(new Error('timeout')), timeout));
+  let timer;
+  const deadline = new Promise((_, fail) => {
+    timer = setTimeout(() => {
+      ctl.abort();
+      fail(new DOMException('timeout', 'AbortError'));
+    }, timeout);
+  });
   try {
     const work = (async () => {
       // the app's bridge waits as long as this call does (X-PhoneBox-Timeout), not its own 4 s (#720)
@@ -204,9 +209,8 @@ export async function api(path, method = 'GET', timeout = 2500) {
       // sent its headers and then stalled hold the caller for good, past its own deadline.
       return ct.includes('json') ? await r.json() : await r.text();
     })();
-    work.catch(() => {}); // whichever side loses the race must not surface as an unhandled rejection
     return await Promise.race([work, deadline]);
-  } finally { clearTimeout(t); }
+  } finally { clearTimeout(timer); }
 }
 
 export const haptic = () => { try { bridge && bridge.haptic(); } catch (_) {} };
