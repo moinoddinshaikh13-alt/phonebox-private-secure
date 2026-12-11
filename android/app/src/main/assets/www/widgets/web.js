@@ -513,7 +513,9 @@ W.image = {
     img.onerror = () => box.classList.add('err');
     img.onload = () => box.classList.remove('err');
     const mins = Number(o.minutes) || 0;
-    const load = every(mins > 0 ? mins * 60_000 : 1e12, () => { img.src = mins > 0 ? url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now() : url; });
+    // Fragments stay last: a timestamp after # never reaches the image server.
+    const hash = url.indexOf('#'), address = hash < 0 ? url : url.slice(0, hash), fragment = hash < 0 ? '' : url.slice(hash);
+    const load = every(mins > 0 ? mins * 60_000 : 1e12, () => { img.src = mins > 0 ? address + (address.includes('?') ? '&' : '?') + '_t=' + Date.now() + fragment : url; });
     return { update: load };
   },
 };
