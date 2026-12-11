@@ -646,8 +646,11 @@
   }
   const spotifyId = (i) => 'spotify:track:' + String(i).padStart(22, '0');
   const spotifyTrack = (i) => ({ id: spotifyId(i), name: TRACKS[i][0], artist: TRACKS[i][1], image: 'https://i.scdn.co/image/demo' + i });
+  // the queue widget's player buttons: shuffle, repeat (off, context, track) and the songs liked in this demo
+  const spotifyModes = { shuffle: false, repeat: 'off', liked: new Set() };
   const deckSpotify = () => ({ connected: true, current: spotifyTrack(player.track), playing: player.playing,
-    queue: TRACKS.map((_, i) => i).filter((i) => i !== player.track).map(spotifyTrack) });
+    queue: TRACKS.map((_, i) => i).filter((i) => i !== player.track).map(spotifyTrack),
+    shuffle: spotifyModes.shuffle, repeat: spotifyModes.repeat, liked: spotifyModes.liked.has(player.track) });
   // Plex: queue item ids are digit strings, and a track carries no cover
   const plexId = (i) => String(9000 + i);
   const plexTrack = (i) => ({ id: plexId(i), name: TRACKS[i][0], artist: TRACKS[i][1] });
@@ -797,7 +800,14 @@
         const i = TRACKS.findIndex((_, n) => spotifyId(n) === q.get('id'));
         if (i < 0) return json({ ok: false, error: 'That item is no longer available; refresh the list' });
         Object.assign(player, { track: i, posMs: 0, at: now(), playing: true });
-      } else if (!['favorite', 'playlist', 'play-playlist'].includes(action)) return json({ ok: false, error: 'Unknown Spotify control' });
+      } else if (['play', 'pause', 'next', 'prev'].includes(action)) mediaAction(action);
+      else if (action === 'shuffle') spotifyModes.shuffle = q.get('id') === 'true';
+      else if (action === 'repeat') {
+        if (!['off', 'context', 'track'].includes(q.get('id'))) return json({ ok: false, error: 'Unknown Spotify control' });
+        spotifyModes.repeat = q.get('id');
+      } else if (action === 'favorite') spotifyModes.liked.add(player.track);
+      else if (action === 'unfavorite') spotifyModes.liked.delete(player.track);
+      else if (!['playlist', 'play-playlist'].includes(action)) return json({ ok: false, error: 'Unknown Spotify control' });
       return json({ ok: true });
     }
     if (path === '/api/controls/spotify/connect') return json({ error: 'Spotify sign-in needs the installed computer agent' }, 400);

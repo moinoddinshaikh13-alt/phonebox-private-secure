@@ -101,6 +101,18 @@ manifests on Windows, not playlist webpages.
 | Services | Configure the actual Windows service name and start/stop/restart | Reads real service state; restart waits for stop/start state transitions. Permission failures are reported. |
 | Docker / Home Assistant | Configure their existing integrations and widget control permissions | Existing container and entity/scene controls remain available; no duplicate daemon or account is introduced. |
 
+### Spotify queue player buttons
+
+The Spotify queue widget has player buttons in its Now playing card: shuffle, previous, play/pause, next, repeat (off,
+then the playlist, then the song) and a heart for liked songs. Turn them off with the widget's **Player buttons** option.
+
+- They go through the Spotify Web API like the queue taps, so they control whichever device Spotify is playing on, and use
+  `user-modify-playback-state`, which Spotify control already asks for.
+- Shuffle, repeat and play/pause show the state Spotify reports. The agent reads it from `me/player` with the queue, so
+  the buttons add no request.
+- The heart shows whether the song is in your liked songs only when the library scopes are granted (a Spotify library
+  widget is in use). The agent asks once each time the song changes. Without them the heart still saves the song.
+
 ### Spotify library
 
 The Spotify library widget (off until you add it) shows your playlists and your liked songs. Tap a playlist to see its
