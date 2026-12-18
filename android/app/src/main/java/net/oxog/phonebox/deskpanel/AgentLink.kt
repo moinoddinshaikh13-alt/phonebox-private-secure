@@ -99,7 +99,7 @@ class AgentLink internal constructor(
             val token = prefs.getString("token", null)
             if (fp != null && token != null) {
                 val pc = Pc(fp, prefs.getString("pc", "") ?: "", prefs.getString("hosts", "")!!.split(',').filter { it.isNotBlank() }, prefs.getInt("port", 8766), token)
-                val encrypted = try { secretPrefs.encode(JSONArray().put(pc.json()).toString()) }
+                val encrypted = try { secretPrefs.encode("pcs", JSONArray().put(pc.json()).toString()) }
                 catch (error: Exception) {
                     pairingStoreReadable = false
                     Log.e("PhoneBox.AgentLink", "Unable to migrate the legacy pairing; existing credentials were preserved", error)
@@ -150,7 +150,7 @@ class AgentLink internal constructor(
         // same name) takes its typed and found addresses with it; a refresh of the same id keeps them
         val previous = activePc()?.id
         val gone = pcs.map { it.id }.toSet() - list.map { it.id }.toSet()
-        val encrypted = try { secretPrefs.encode(JSONArray().apply { list.forEach { put(it.json()) } }.toString()) }
+        val encrypted = try { secretPrefs.encode("pcs", JSONArray().apply { list.forEach { put(it.json()) } }.toString()) }
         catch (error: Exception) {
             Log.e("PhoneBox.AgentLink", "Unable to encrypt paired computer credentials; existing value was preserved", error)
             return false
