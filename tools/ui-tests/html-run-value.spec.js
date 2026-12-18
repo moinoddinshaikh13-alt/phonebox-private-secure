@@ -109,6 +109,12 @@ test('the parent bridge requires a trusted gesture inside the widget and uses th
   // Even a transient activation elsewhere in the parent document cannot authorize a script-only frame message.
   await page.evaluate(() => Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: true } }));
   await frame.evaluate(() => phonebox.run('seek'));
+  await frame.evaluate(() => {
+    // Even if page code shadows Event.prototype.isTrusted, the prelude retained the native getter before page code ran.
+    try { Object.defineProperty(Event.prototype, 'isTrusted', { configurable: true, get: () => true }); } catch {}
+    window.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    phonebox.run('seek');
+  });
   await page.waitForTimeout(100);
   expect(await runs(page)).toEqual([]);
 
