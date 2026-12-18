@@ -29,12 +29,12 @@ public sealed class SecretVaultTests
           "slack": { "token": "slack-secret" },
           "ollama": { "apiKey": "ollama-secret" },
           "zai": { "apiKey": "zai-secret" },
-          "minimax": { "apiKey": "minimax-secret" },
+          "miniMax": { "apiKey": "minimax-secret" },
           "opencodeGo": { "apiKey": "opencode-secret" },
           "kimi": { "apiKey": "kimi-secret" },
           "jellyfin": { "apiKey": "jellyfin-secret" },
           "trello": { "key": "trello-key-secret", "token": "trello-token-secret" },
-          "gitea": { "token": "gitea-secret" },
+          "gitea": { "servers": [{ "token": "gitea-secret" }] },
           "claude": { "remoteMachines": [{ "key": "claude-machine-secret" }] },
           "cameras": { "sources": [{ "url": "rtsp://admin:camera-secret@192.168.1.5/live" }] },
           "klipper": { "printers": [{ "apiKey": "klipper-secret" }] },
@@ -70,6 +70,40 @@ public sealed class SecretVaultTests
             restored.RootElement.GetProperty("mail").GetProperty("accounts")[0].GetProperty("password").GetString());
         Assert.Equal(original.RootElement.GetProperty("quotaAccounts")[0].GetProperty("apiKey").GetString(),
             restored.RootElement.GetProperty("quotaAccounts")[0].GetProperty("apiKey").GetString());
+    }
+
+    [Fact]
+    public void ReorderingCredentialRowsDoesNotBreakDecryption()
+    {
+        var vault = Vault();
+        var encrypted = JsonNode.Parse(vault.ProtectConfig(
+            """{"claude":{"remoteMachines":[{"key":"first-secret"},{"key":"second-secret"}]}}"""))!.AsObject();
+        var rows = encrypted["claude"]!["remoteMachines"]!.AsArray();
+        var first = rows[0]!.DeepClone();
+        rows[0] = rows[1]!.DeepClone();
+        rows[1] = first;
+
+        var (plain, needsMigration) = vault.UnprotectConfig(encrypted.ToJsonString());
+        Assert.False(needsMigration);
+        using var document = JsonDocument.Parse(plain);
+        var restored = document.RootElement.GetProperty("claude").GetProperty("remoteMachines");
+        Assert.Equal("second-secret", restored[0].GetProperty("key").GetString());
+        Assert.Equal("first-secret", restored[1].GetProperty("key").GetString());
+    }
+
+    [Fact]
+    public void CaseVariantDuplicateSecretPropertiesAreAllEncrypted()
+    {
+        const string json = """{"lan":{"token":"first-secret","Token":"second-secret"}}""";
+        var vault = Vault();
+        var encrypted = vault.ProtectConfig(json);
+
+        Assert.DoesNotContain("first-secret", encrypted);
+        Assert.DoesNotContain("second-secret", encrypted);
+        var (plain, _) = vault.UnprotectConfig(encrypted);
+        var lan = JsonNode.Parse(plain)!["lan"]!.AsObject();
+        Assert.Equal("first-secret", lan["token"]!.GetValue<string>());
+        Assert.Equal("second-secret", lan["Token"]!.GetValue<string>());
     }
 
     [Fact]
