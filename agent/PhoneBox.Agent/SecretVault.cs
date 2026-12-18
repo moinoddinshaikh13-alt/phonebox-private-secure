@@ -1,0 +1,201 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace PhoneBox.Agent;
+
+/// <summary>
+/// Protects credentials embedded in config.json. The JSON shape and in-memory AgentConfig stay unchanged; only persisted
+/// secret string values become authenticated ciphertext. Associated data binds each value to its field and array slot.
+/// </summary>
+internal sealed class SecretVault
+{
+    internal const string Prefix = "phonebox:secret:v1:";
+    private readonly Func<bool, byte[]> _key;
+
+    internal SecretVault(Func<bool, byte[]> keyProvider) => _key = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
+    internal static SecretVault CreateDefault() => new(create: PlatformSecretKeyStore.GetKey);
+
+    private static readonly (string Section, string Field)[] ObjectFields =
+    [
+        ("lan", "token"), ("lan", "webhookToken"),
+        ("homeAssistant", "token"), ("obs", "password"), ("discord", "clientSecret"), ("steam", "apiKey"),
+        ("controls", "spotifyToken"), ("controls", "spotifyRefreshToken"), ("controls", "plexToken"),
+        ("photos", "immichKey"),
+        ("mqtt", "password"), ("slack", "token"), ("ollama", "apiKey"), ("zai", "apiKey"),
+        ("minimax", "apiKey"), ("opencodeGo", "apiKey"), ("kimi", "apiKey"), ("jellyfin", "apiKey"),
+        ("trello", "key"), ("trello", "token"), ("gitea", "token"),
+    ];
+
+    private static readonly (string Section, string Collection, string Field)[] NestedFields =
+    [
+        ("claude", "remoteMachines", "key"),
+        ("cameras", "sources", "url"),
+        ("klipper", "printers", "apiKey"),
+        ("bambu", "printers", "accessCode"),
+        ("octoPrint", "printers", "apiKey"),
+        ("trueNas", "servers", "apiKey"),
+        ("mail", "accounts", "password"),
+    ];
+
+    private static readonly (string Collection, string Field)[] RootArrayFields =
+    [
+        ("quotaAccounts", "apiKey"),
+    ];
+
+    /// <summary>Turns persisted ciphertext into the original JSON; NeedsMigration is true when non-empty plaintext secrets were found.</summary>
+    internal (string Json, bool NeedsMigration) UnprotectConfig(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The settings root must be an object.");
+        var encrypted = false;
+        var plaintext = false;
+        var pending = new List<(JsonObject Owner, string Property, string Path, string Value)>();
+
+        void Visit(JsonObject? owner, string property, string path)
+        {
+            if (owner is null || !TryProperty(owner, property, out var actual, out var node) || node is not JsonValue value
+                || !value.TryGetValue<string>(out var text) || string.IsNullOrEmpty(text)) return;
+            if (text.StartsWith(Prefix, StringComparison.Ordinal))
+            {
+                encrypted = true;
+                pending.Add((owner, actual, path, text));
+            }
+            else plaintext = true;
+        }
+
+        foreach (var (section, field) in ObjectFields)
+            Visit(GetObject(root, section), field, section + "." + field);
+
+        foreach (var (section, collection, field) in NestedFields)
+        {
+            var items = GetArray(GetObject(root, section), collection);
+            if (items is null) continue;
+            for (var i = 0; i < items.Count; i++)
+                Visit(items[i] as JsonObject, field, $"{section}.{collection}[{i}].{field}");
+        }
+
+        foreach (var (collection, field) in RootArrayFields)
+        {
+            var items = GetArray(root, collection);
+            if (items is null) continue;
+            for (var i = 0; i < items.Count; i++)
+                Visit(items[i] as JsonObject, field, $"{collection}[{i}].{field}");
+        }
+
+        if (encrypted)
+        {
+            byte[] key;
+            try { key = _key(false); }
+            catch (Exception ex) { throw new SecretVaultException("The PhoneBox secret-vault key is unavailable; stored settings were not changed.", ex); }
+            if (key.Length != 32) throw new SecretVaultException("The PhoneBox secret-vault key is invalid.");
+            foreach (var item in pending)
+            {
+                try { item.Owner[item.Property] = Decrypt(item.Value, item.Path, key); }
+                catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
+                { throw new SecretVaultException($"A stored secret could not be decrypted ({item.Path}); no settings were changed.", ex); }
+            }
+        }
+
+        return (root.ToJsonString(ConfigStore.WriteOpts), plaintext);
+    }
+
+    /// <summary>Encrypts every non-empty secret string before config.json or its backup is written.</summary>
+    internal string ProtectConfig(string json)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The settings root must be an object.");
+        var pending = new List<(JsonObject Owner, string Property, string Path, string Value)>();
+
+        void Visit(JsonObject? owner, string property, string path)
+        {
+            if (owner is null || !TryProperty(owner, property, out var actual, out var node) || node is not JsonValue value
+                || !value.TryGetValue<string>(out var text) || string.IsNullOrEmpty(text)) return;
+            if (text.StartsWith(Prefix, StringComparison.Ordinal))
+            {
+                // Never persist an unvalidated value that merely resembles our ciphertext marker.
+                pending.Add((owner, actual, path, Decrypt(text, path, _key(false))));
+                return;
+            }
+            pending.Add((owner, actual, path, text));
+        }
+
+        foreach (var (section, field) in ObjectFields)
+            Visit(GetObject(root, section), field, section + "." + field);
+        foreach (var (section, collection, field) in NestedFields)
+        {
+            var items = GetArray(GetObject(root, section), collection);
+            if (items is null) continue;
+            for (var i = 0; i < items.Count; i++)
+                Visit(items[i] as JsonObject, field, $"{section}.{collection}[{i}].{field}");
+        }
+        foreach (var (collection, field) in RootArrayFields)
+        {
+            var items = GetArray(root, collection);
+            if (items is null) continue;
+            for (var i = 0; i < items.Count; i++)
+                Visit(items[i] as JsonObject, field, $"{collection}[{i}].{field}");
+        }
+
+        if (pending.Count == 0) return root.ToJsonString(ConfigStore.WriteOpts);
+        byte[] key;
+        try { key = _key(true); }
+        catch (Exception ex) { throw new SecretVaultException("PhoneBox could not access secure storage; secrets were not written.", ex); }
+        if (key.Length != 32) throw new SecretVaultException("The PhoneBox secret-vault key is invalid.");
+
+        foreach (var item in pending)
+        {
+            // An already encrypted value was decrypted above and is re-encrypted at its current path.
+            item.Owner[item.Property] = Encrypt(item.Value, item.Path, key);
+        }
+        return root.ToJsonString(ConfigStore.WriteOpts);
+    }
+
+    private static string Encrypt(string value, string path, byte[] key)
+    {
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var plain = Encoding.UTF8.GetBytes(value);
+        var cipher = new byte[plain.Length];
+        var tag = new byte[16];
+        using (var aes = new AesGcm(key, tag.Length))
+            aes.Encrypt(nonce, plain, cipher, tag, Encoding.UTF8.GetBytes(path));
+        var payload = new byte[nonce.Length + tag.Length + cipher.Length];
+        Buffer.BlockCopy(nonce, 0, payload, 0, nonce.Length);
+        Buffer.BlockCopy(tag, 0, payload, nonce.Length, tag.Length);
+        Buffer.BlockCopy(cipher, 0, payload, nonce.Length + tag.Length, cipher.Length);
+        CryptographicOperations.ZeroMemory(plain);
+        return Prefix + Convert.ToBase64String(payload);
+    }
+
+    private static string Decrypt(string value, string path, byte[] key)
+    {
+        if (!value.StartsWith(Prefix, StringComparison.Ordinal)) throw new FormatException("Unknown secret format.");
+        var payload = Convert.FromBase64String(value[Prefix.Length..]);
+        if (payload.Length < 28) throw new FormatException("Secret payload is too short.");
+        var nonce = payload.AsSpan(0, 12);
+        var tag = payload.AsSpan(12, 16);
+        var cipher = payload.AsSpan(28);
+        var plain = new byte[cipher.Length];
+        using (var aes = new AesGcm(key, 16))
+            aes.Decrypt(nonce, cipher, tag, plain, Encoding.UTF8.GetBytes(path));
+        try { return new UTF8Encoding(false, true).GetString(plain); }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
+    private static JsonObject? GetObject(JsonObject? parent, string name) =>
+        parent is not null && TryProperty(parent, name, out _, out var node) ? node as JsonObject : null;
+
+    private static JsonArray? GetArray(JsonObject? parent, string name) =>
+        parent is not null && TryProperty(parent, name, out _, out var node) ? node as JsonArray : null;
+
+    private static bool TryProperty(JsonObject owner, string name, out string actual, out JsonNode? value)
+    {
+        foreach (var pair in owner)
+            if (pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+            { actual = pair.Key; value = pair.Value; return true; }
+        actual = "";
+        value = null;
+        return false;
+    }
+}
+
+internal sealed class SecretVaultException(string message, Exception? inner = null) : Exception(message, inner);
