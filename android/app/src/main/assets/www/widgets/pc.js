@@ -6,7 +6,8 @@ import { FRAME_GRACE, spectrumShown, watchSpectrum } from './spectrum.js';
 
 // ---------------------------------------------------------------- phone & PC
 // Your own HTML / CSS / JavaScript in a sandboxed iframe (no access to the panel, the agent or the phone). It gets
-// the panel's data through window.phonebox: phonebox.on('state' | 'push' | 'weather' | 'work' | 'quotas', fn), plus
+// only the PC data categories selected in dataScopes (legacy widgets without that option keep the old subscriptions)
+// through window.phonebox: phonebox.on('state' | 'push' | 'weather' | 'work' | 'quotas', fn), plus
 // phonebox.on('spectrum', fn) when the widget's "Receive the audio spectrum" option is on (at about 15 fps, only while
 // on screen), phonebox.data, and may ask for phonebox.run(shortcutId), phonebox.run(shortcutId, number) (only for a shortcut listed in this widget's allowedShortcuts option, and only during a real user gesture; for a key whose settings
 // give a value range, #677) or phonebox.goto(page). A touch inside the frame tells the panel, at most once a second, so
