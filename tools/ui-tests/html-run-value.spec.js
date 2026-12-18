@@ -75,6 +75,9 @@ test('the settings editor keeps legacy data grants visible and new widgets start
   await page.locator('#canvas .wb[data-i="0"]').click();
   await expect(grants).toHaveCount(5);
   await expect(page.locator('#inspector [data-multi-option="dataScopes"] input:checked')).toHaveCount(5);
+  for (const key of ['state', 'push', 'weather', 'work', 'quotas'])
+    await page.locator(`#inspector [data-multi-option="dataScopes"] input[value="${key}"]`).uncheck();
+  await expect(page.locator('#inspector [data-multi-option="dataScopes"] input:checked')).toHaveCount(0);
   await page.locator('#canvas .wb[data-i="1"]').click();
   await expect(page.locator('#inspector [data-multi-option="dataScopes"] input:checked')).toHaveCount(0);
 });
