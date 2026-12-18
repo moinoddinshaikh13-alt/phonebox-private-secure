@@ -16,11 +16,14 @@ Last updated: 2026-12-19 (PhoneBox 0.11.7).
   `~/Library/Application Support/PhoneBox` (macOS), plus `data.json` (pushed values and notifications) next to it.
   Known integration credentials in `config.json` and `config.json.bak` are encrypted at rest with AES-256-GCM.
   The master key is protected by Windows DPAPI (current user), the macOS Keychain, or Linux Secret Service. If Linux
-  Secret Service is unavailable, PhoneBox falls back to an owner-only key file beside the configuration; that fallback
+  Secret Service or the macOS Keychain API is unavailable, PhoneBox falls back to an owner-only key file beside the
+  configuration; that fallback
   does not protect against another process running as the same user or a backup that includes the key file. On macOS and
   Linux the configuration files are restricted to your user (0600); on Windows they inherit the user-profile ACL.
   Legacy plaintext credentials are encrypted when the agent first loads the settings. If an encrypted settings file
-  cannot be unlocked, settings writes and pairing operations fail closed rather than replacing the file.
+  cannot be unlocked, settings writes and pairing operations fail closed rather than replacing the file. This vault
+  covers known credential fields only; other settings, pushed values in `data.json`, logs and plugin files rely on OS
+  file permissions rather than this credential encryption.
   The local settings API returns only whether write-only credentials are set; it does not return their values to the
   settings page or other requests. This is not a login: a program running on this computer can imitate the page (see
   [SECURITY.md](SECURITY.md)). Other private addresses you enter (calendars, feeds, websites) and your shortcuts'
