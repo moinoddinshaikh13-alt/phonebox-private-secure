@@ -129,6 +129,7 @@ test('run(id) still sends a plain run, and run(id, value) sends the number', asy
   const frame = await open(page);
   await frame.evaluate(() => phonebox.run('seek'));
   await expect.poll(() => runs(page)).toEqual(['seek 200']);
+  await frame.locator('#gesture').click();
   await frame.evaluate(() => phonebox.run('seek', 37));
   await expect.poll(() => runs(page)).toEqual(['seek 200', 'seek?value=37 200']);
 });
