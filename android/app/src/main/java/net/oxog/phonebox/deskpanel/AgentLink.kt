@@ -975,11 +975,15 @@ class AgentLink internal constructor(
         /** The certificate is not the one in the QR code, so this is not the computer the user confirmed. */
         data class WrongCertificate(val pc: String) : PairFailure()
 
+        /** The Android Keystore could not unlock or persist pairing data; the previous value was left untouched. */
+        data object StorageUnavailable : PairFailure()
+
         fun message(context: Context): String = when (this) {
             is Unreachable -> context.getString(R.string.pair_failed_unreachable, pc, hosts.joinToString())
             is CodeRejected -> context.getString(R.string.pair_failed_code, pc)
             is BadAnswer -> context.getString(R.string.pair_failed_answer, pc, code)
             is WrongCertificate -> context.getString(R.string.pair_failed_certificate)
+            StorageUnavailable -> context.getString(R.string.pair_failed_storage)
         }
     }
 
@@ -1077,15 +1081,19 @@ class AgentLink internal constructor(
                 // the name the user confirmed; only an entry for this very certificate is replaced, never one that
                 // merely has the same name
                 val reportedMacs = WakePacket.macsFrom(j.optJSONArray("macs"))
-                synchronized(pcsLock) {
+                val saved = synchronized(pcsLock) {
                     // an empty report (an adapter briefly not eligible) must not wipe the MACs already stored for it
                     val id = link.fingerprint.lowercase()
                     val pc = Pc(id, link.pc, hosts, j.optInt("port", link.port), j.getString("token"),
                         reportedMacs ?: pcs.firstOrNull { it.id == id }?.macs ?: emptyList())
-                    savePcs(pcs.filter { it.id != pc.id } + pc, pc.id)
-                    factory = null
-                    preferredHosts.forget(pc.id)
+                    if (!savePcs(pcs.filter { it.id != pc.id } + pc, pc.id)) false
+                    else {
+                        factory = null
+                        preferredHosts.forget(pc.id)
+                        true
+                    }
                 }
+                if (!saved) return PairFailure.StorageUnavailable
                 return null
             } catch (e: javax.net.ssl.SSLException) {
                 problem = PairFailure.WrongCertificate(link.pc)
