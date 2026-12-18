@@ -87,11 +87,12 @@ class AgentLink internal constructor(
         }
     }
 
+    @Volatile private var pairingStoreReadable = true
     @Volatile private var pcs: List<Pc> = loadPcs()
     @Volatile private var activeId: String? = prefs.getString("active", null)
 
     private fun loadPcs(): List<Pc> {
-        // 0.6.x stored a single pairing in plain keys; move it into the list
+        // 0.6.x stored a single pairing in plain keys; move it into the list.
         if (!prefs.contains("pcs") && prefs.getBoolean("enabled", false)) {
             val fp = prefs.getString("fingerprint", null)
             val token = prefs.getString("token", null)
@@ -99,22 +100,35 @@ class AgentLink internal constructor(
                 val pc = Pc(fp, prefs.getString("pc", "") ?: "", prefs.getString("hosts", "")!!.split(',').filter { it.isNotBlank() }, prefs.getInt("port", 8766), token)
                 val encrypted = try { secretPrefs.encode(JSONArray().put(pc.json()).toString()) }
                 catch (error: Exception) {
-                    Log.e("PhoneBox.AgentLink", "Unable to migrate the legacy pairing", error)
+                    pairingStoreReadable = false
+                    Log.e("PhoneBox.AgentLink", "Unable to migrate the legacy pairing; existing credentials were preserved", error)
                     return emptyList()
                 }
                 val saved = prefs.edit()
                     .remove("enabled").remove("fingerprint").remove("token").remove("pc").remove("hosts").remove("port")
                     .putString("pcs", encrypted).putString("active", fp).commit()
                 if (!saved) {
-                    Log.e("PhoneBox.AgentLink", "Unable to persist the encrypted legacy pairing")
+                    pairingStoreReadable = false
+                    Log.e("PhoneBox.AgentLink", "Unable to persist the encrypted legacy pairing; existing credentials were preserved")
                     return emptyList()
                 }
             }
         }
+        if (!prefs.contains("pcs")) return emptyList()
+        val stored = secretPrefs.getString("pcs", null)
+        if (stored == null) {
+            pairingStoreReadable = false
+            Log.e("PhoneBox.AgentLink", "Unable to unlock paired-computer credentials; refusing to replace the stored value")
+            return emptyList()
+        }
         return try {
-            val a = JSONArray(secretPrefs.getString("pcs", "[]") ?: return emptyList())
-            (0 until a.length()).mapNotNull { runCatching { Pc.from(a.getJSONObject(it)) }.getOrNull() }
-        } catch (_: Exception) { emptyList() }
+            val a = JSONArray(stored)
+            (0 until a.length()).map { Pc.from(a.getJSONObject(it)) }
+        } catch (error: Exception) {
+            pairingStoreReadable = false
+            Log.e("PhoneBox.AgentLink", "Paired-computer data is invalid; refusing to replace the stored value", error)
+            emptyList()
+        }
     }
 
     /**
@@ -125,25 +139,32 @@ class AgentLink internal constructor(
      */
     private val pcsLock = PAIRING_LOCK
 
-    private fun savePcs(list: List<Pc>, active: String?) {
+    @SuppressLint("ApplySharedPref")
+    private fun savePcs(list: List<Pc>, active: String?): Boolean {
+        if (!pairingStoreReadable) {
+            Log.e("PhoneBox.AgentLink", "Refusing to overwrite paired-computer credentials that could not be unlocked")
+            return false
+        }
         // a computer that leaves the list (forgotten, Wi-Fi turned off on it, replaced by another certificate with the
         // same name) takes its typed and found addresses with it; a refresh of the same id keeps them
         val previous = activePc()?.id
         val gone = pcs.map { it.id }.toSet() - list.map { it.id }.toSet()
-        pcs = list
-        activeId = active
         val encrypted = try { secretPrefs.encode(JSONArray().apply { list.forEach { put(it.json()) } }.toString()) }
         catch (error: Exception) {
-            Log.e("PhoneBox.AgentLink", "Unable to encrypt paired computer credentials", error)
-            return
+            Log.e("PhoneBox.AgentLink", "Unable to encrypt paired computer credentials; existing value was preserved", error)
+            return false
         }
         val edit = prefs.edit().putString("pcs", encrypted).putString("active", active)
-        gone.forEach {
-            edit.remove(manualKey(it)).remove(foundKey(it)).remove(lookKey(it))
-            preferredHosts.forget(it)
+        gone.forEach { edit.remove(manualKey(it)).remove(foundKey(it)).remove(lookKey(it)) }
+        if (!edit.commit()) {
+            Log.e("PhoneBox.AgentLink", "Unable to persist paired-computer credentials; existing value was preserved")
+            return false
         }
-        edit.apply()
+        pcs = list
+        activeId = active
+        gone.forEach { preferredHosts.forget(it) }
         if (previous != activePc()?.id) onConnectedRouteChanged()
+        return true
     }
 
     internal fun activePc(): Pc? = pcs.firstOrNull { it.id == activeId } ?: pcs.firstOrNull()
@@ -193,7 +214,7 @@ class AgentLink internal constructor(
     /** Makes another paired computer the one used over Wi-Fi. */
     fun select(id: String): Boolean = synchronized(pcsLock) {
         if (pcs.none { it.id == id }) return false
-        savePcs(pcs, id)
+        if (!savePcs(pcs, id)) return false
         factory = null
         trackpadSocket.close()
         return true
@@ -201,9 +222,8 @@ class AgentLink internal constructor(
 
     fun forget(id: String) = synchronized(pcsLock) {
         val rest = pcs.filter { it.id != id }
-        savePcs(rest, if (activeId == id) rest.firstOrNull()?.id else activeId)
+        if (!savePcs(rest, if (activeId == id) rest.firstOrNull()?.id else activeId)) return@synchronized
         // also when this instance's list no longer had it (another instance forgot it first)
-        prefs.edit().remove(manualKey(id)).remove(foundKey(id)).remove(lookKey(id)).apply()
         trackpadSocket.close()
     }
 
