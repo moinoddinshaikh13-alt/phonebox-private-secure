@@ -12,10 +12,10 @@ const runs = (page) => page.evaluate(() => window.__runs.map((r) => r.url + ' ' 
 const sent = (page) => page.evaluate(() => window.__runs.map((r) => r.url));
 const paths = (page) => page.evaluate(() => window.__runs.map((r) => r.path));
 
-async function open(page) {
+async function open(page, extraOptions = {}) {
   await page.addInitScript((config) => localStorage.setItem('pb-demo-config', config), JSON.stringify({
     night: { enabled: false }, rules: [], shortcuts: SHORTCUTS,
-    pages: [{ id: 'html-test', title: 'Remote', widgets: [{ id: 'h0', type: 'html', x: 0, y: 0, w: 6, h: 6, options: { html: '<p>remote</p>', allowedShortcuts: ['seek', 'other'] } }] }],
+    pages: [{ id: 'html-test', title: 'Remote', widgets: [{ id: 'h0', type: 'html', x: 0, y: 0, w: 6, h: 6, options: { html: '<p>remote</p>', allowedShortcuts: ['seek', 'other'], ...extraOptions } }] }],
   }));
   await page.goto('/panel/');
   // Unit tests exercise the bridge deterministically; a separate test below verifies that the parent gate is closed
@@ -42,6 +42,27 @@ async function open(page) {
   });
   return frame;
 }
+
+test('Custom HTML network requests are denied by default and allowed only for an exact trusted origin', async ({ page }) => {
+  let blockedRequests = 0;
+  await page.route('https://api.example.test/**', async (route) => {
+    blockedRequests++;
+    await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: '{"ok":true}' });
+  });
+  const blockedFrame = await open(page);
+  const blocked = await blockedFrame.evaluate(async () => {
+    try { await fetch('https://api.example.test/data'); return 'allowed'; }
+    catch (_) { return 'blocked'; }
+  });
+  expect(blocked).toBe('blocked');
+  expect(blockedRequests).toBe(0);
+
+  await page.goto('about:blank');
+  const allowedFrame = await open(page, { allowedNetworkHosts: ['https://api.example.test'] });
+  const allowed = await allowedFrame.evaluate(async () => (await fetch('https://api.example.test/data')).json());
+  expect(allowed).toEqual({ ok: true });
+  expect(blockedRequests).toBe(1);
+});
 
 test('the parent bridge drops shortcut messages without user activation and uses the widget-scoped route', async ({ page }) => {
   const frame = await open(page);
