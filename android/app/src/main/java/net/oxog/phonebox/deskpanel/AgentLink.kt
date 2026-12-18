@@ -223,7 +223,9 @@ class AgentLink internal constructor(
     fun forget(id: String) = synchronized(pcsLock) {
         val rest = pcs.filter { it.id != id }
         if (!savePcs(rest, if (activeId == id) rest.firstOrNull()?.id else activeId)) return@synchronized
-        // also when this instance's list no longer had it (another instance forgot it first)
+        // Also when this instance's list no longer had it (another instance forgot it first).
+        prefs.edit().remove(manualKey(id)).remove(foundKey(id)).remove(lookKey(id)).commit()
+        preferredHosts.forget(id)
         trackpadSocket.close()
     }
 
