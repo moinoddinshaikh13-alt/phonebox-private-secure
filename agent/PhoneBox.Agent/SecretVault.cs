@@ -12,9 +12,25 @@ namespace PhoneBox.Agent;
 internal sealed class SecretVault
 {
     internal const string Prefix = "phonebox:secret:v1:";
-    private readonly Func<bool, byte[]> _key;
+    private readonly Func<bool, byte[]> _keyProvider;
+    private readonly object _keyGate = new();
+    private byte[]? _cachedKey;
 
-    internal SecretVault(Func<bool, byte[]> keyProvider) => _key = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
+    internal SecretVault(Func<bool, byte[]> keyProvider) => _keyProvider = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
+
+    // Load the OS-protected master key once per agent lifetime. Keychain services can lock after login; once the
+    // agent has unlocked the key, in-memory use avoids repeated prompts while the process remains alive.
+    private byte[] Key(bool create)
+    {
+        lock (_keyGate)
+        {
+            if (_cachedKey is { Length: 32 }) return _cachedKey;
+            var key = _keyProvider(create);
+            if (key.Length != 32) throw new SecretVaultException("The PhoneBox secret-vault key is invalid.");
+            _cachedKey = key.ToArray();
+            return _cachedKey;
+        }
+    }
     internal static SecretVault CreateDefault() => new(PlatformSecretKeyStore.GetKey);
 
     private static readonly (string Section, string Field)[] ObjectFields =
@@ -90,7 +106,7 @@ internal sealed class SecretVault
         if (encrypted)
         {
             byte[] key;
-            try { key = _key(false); }
+            try { key = Key(false); }
             catch (Exception ex) { throw new SecretVaultException("The PhoneBox secret-vault key is unavailable; stored settings were not changed.", ex); }
             if (key.Length != 32) throw new SecretVaultException("The PhoneBox secret-vault key is invalid.");
             foreach (var item in pending)
@@ -122,7 +138,7 @@ internal sealed class SecretVault
                 if (text.StartsWith(Prefix, StringComparison.Ordinal))
                 {
                     // Never persist an unvalidated value that merely resembles our ciphertext marker.
-                    try { pending.Add((owner, pair.Key, path, Decrypt(text, path, _key(false)))); }
+                    try { pending.Add((owner, pair.Key, path, Decrypt(text, path, Key(false)))); }
                     catch (Exception ex) when (ex is not SecretVaultException)
                     { throw new SecretVaultException($"A secret value could not be validated ({path}); no settings were written.", ex); }
                 }
@@ -145,7 +161,7 @@ internal sealed class SecretVault
 
         if (pending.Count == 0) return root.ToJsonString(ConfigStore.WriteOpts);
         byte[] key;
-        try { key = _key(true); }
+        try { key = Key(true); }
         catch (Exception ex) { throw new SecretVaultException("PhoneBox could not access secure storage; secrets were not written.", ex); }
         if (key.Length != 32) throw new SecretVaultException("The PhoneBox secret-vault key is invalid.");
 
