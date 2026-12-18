@@ -3901,7 +3901,7 @@ function optionField(w, o, onValChange, stack) {
           const knownOrder = currentChoices.map((c) => c[0]).filter((x) => picked.has(x));
           const preservedUnknown = [...picked].filter((x) => !knownOrder.includes(x));
           const next = [...knownOrder, ...preservedUnknown];
-          if (!next.length) { e.target.checked = true; toast(t('s.js.keepOne'), true); return; }
+          if (!next.length && o.allowEmpty !== true) { e.target.checked = true; toast(t('s.js.keepOne'), true); return; }
           const keepFocus = e.target === document.activeElement;
           set(o.key, next);
           if (!drives) return;
