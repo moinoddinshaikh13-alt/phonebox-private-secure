@@ -24,7 +24,7 @@ internal sealed class SecretVault
         ("controls", "spotifyToken"), ("controls", "spotifyRefreshToken"), ("controls", "plexToken"),
         ("photos", "immichKey"),
         ("mqtt", "password"), ("slack", "token"), ("ollama", "apiKey"), ("zai", "apiKey"),
-        ("miniMax", "apiKey"), ("opencodeGo", "apiKey"), ("kimi", "apiKey"), ("jellyfin", "apiKey"),
+        ("minimax", "apiKey"), ("gitea", "token"), ("opencodeGo", "apiKey"), ("kimi", "apiKey"), ("jellyfin", "apiKey"),
         ("trello", "key"), ("trello", "token"),
     ];
 
@@ -37,7 +37,6 @@ internal sealed class SecretVault
         ("octoPrint", "printers", "apiKey"),
         ("trueNas", "servers", "apiKey"),
         ("mail", "accounts", "password"),
-        ("gitea", "servers", "token"),
     ];
 
     private static readonly (string Collection, string Field)[] RootArrayFields =
