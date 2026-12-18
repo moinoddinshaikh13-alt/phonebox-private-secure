@@ -24,8 +24,8 @@ internal sealed class SecretVault
         ("controls", "spotifyToken"), ("controls", "spotifyRefreshToken"), ("controls", "plexToken"),
         ("photos", "immichKey"),
         ("mqtt", "password"), ("slack", "token"), ("ollama", "apiKey"), ("zai", "apiKey"),
-        ("minimax", "apiKey"), ("opencodeGo", "apiKey"), ("kimi", "apiKey"), ("jellyfin", "apiKey"),
-        ("trello", "key"), ("trello", "token"), ("gitea", "token"),
+        ("miniMax", "apiKey"), ("opencodeGo", "apiKey"), ("kimi", "apiKey"), ("jellyfin", "apiKey"),
+        ("trello", "key"), ("trello", "token"),
     ];
 
     private static readonly (string Section, string Collection, string Field)[] NestedFields =
@@ -37,6 +37,7 @@ internal sealed class SecretVault
         ("octoPrint", "printers", "apiKey"),
         ("trueNas", "servers", "apiKey"),
         ("mail", "accounts", "password"),
+        ("gitea", "servers", "token"),
     ];
 
     private static readonly (string Collection, string Field)[] RootArrayFields =
@@ -55,34 +56,37 @@ internal sealed class SecretVault
 
         void Visit(JsonObject? owner, string property, string path)
         {
-            if (owner is null || !TryProperty(owner, property, out var actual, out var node) || node is not JsonValue value
-                || !value.TryGetValue<string>(out var text) || string.IsNullOrEmpty(text)) return;
-            if (text.StartsWith(Prefix, StringComparison.Ordinal))
+            if (owner is null) return;
+            // Protect every case-insensitive duplicate too; System.Text.Json accepts case variants and a
+            // plaintext duplicate must never survive beside an encrypted value.
+            foreach (var pair in owner.ToList())
             {
-                encrypted = true;
-                pending.Add((owner, actual, path, text));
+                if (!pair.Key.Equals(property, StringComparison.OrdinalIgnoreCase)
+                    || pair.Value is not JsonValue value || !value.TryGetValue<string>(out var text)
+                    || string.IsNullOrEmpty(text)) continue;
+                if (text.StartsWith(Prefix, StringComparison.Ordinal))
+                {
+                    encrypted = true;
+                    pending.Add((owner, pair.Key, path, text));
+                }
+                else plaintext = true;
             }
-            else plaintext = true;
         }
 
         foreach (var (section, field) in ObjectFields)
-            Visit(GetObject(root, section), field, section + "." + field);
+            foreach (var sectionObject in GetObjects(root, section))
+                Visit(sectionObject, field, section + "." + field);
 
         foreach (var (section, collection, field) in NestedFields)
-        {
-            var items = GetArray(GetObject(root, section), collection);
-            if (items is null) continue;
-            for (var i = 0; i < items.Count; i++)
-                Visit(items[i] as JsonObject, field, $"{section}.{collection}[{i}].{field}");
-        }
+            foreach (var sectionObject in GetObjects(root, section))
+                foreach (var items in GetArrays(sectionObject, collection))
+                    for (var i = 0; i < items.Count; i++)
+                        Visit(items[i] as JsonObject, field, $"{section}.{collection}[].{field}");
 
         foreach (var (collection, field) in RootArrayFields)
-        {
-            var items = GetArray(root, collection);
-            if (items is null) continue;
-            for (var i = 0; i < items.Count; i++)
-                Visit(items[i] as JsonObject, field, $"{collection}[{i}].{field}");
-        }
+            foreach (var items in GetArrays(root, collection))
+                for (var i = 0; i < items.Count; i++)
+                    Visit(items[i] as JsonObject, field, $"{collection}[].{field}");
 
         if (encrypted)
         {
@@ -110,35 +114,35 @@ internal sealed class SecretVault
 
         void Visit(JsonObject? owner, string property, string path)
         {
-            if (owner is null || !TryProperty(owner, property, out var actual, out var node) || node is not JsonValue value
-                || !value.TryGetValue<string>(out var text) || string.IsNullOrEmpty(text)) return;
-            if (text.StartsWith(Prefix, StringComparison.Ordinal))
+            if (owner is null) return;
+            foreach (var pair in owner.ToList())
             {
-                // Never persist an unvalidated value that merely resembles our ciphertext marker.
-                try { pending.Add((owner, actual, path, Decrypt(text, path, _key(false)))); }
-                catch (Exception ex) when (ex is not SecretVaultException)
-                { throw new SecretVaultException($"A secret value could not be validated ({path}); no settings were written.", ex); }
-                return;
+                if (!pair.Key.Equals(property, StringComparison.OrdinalIgnoreCase)
+                    || pair.Value is not JsonValue value || !value.TryGetValue<string>(out var text)
+                    || string.IsNullOrEmpty(text)) continue;
+                if (text.StartsWith(Prefix, StringComparison.Ordinal))
+                {
+                    // Never persist an unvalidated value that merely resembles our ciphertext marker.
+                    try { pending.Add((owner, pair.Key, path, Decrypt(text, path, _key(false)))); }
+                    catch (Exception ex) when (ex is not SecretVaultException)
+                    { throw new SecretVaultException($"A secret value could not be validated ({path}); no settings were written.", ex); }
+                }
+                else pending.Add((owner, pair.Key, path, text));
             }
-            pending.Add((owner, actual, path, text));
         }
 
         foreach (var (section, field) in ObjectFields)
-            Visit(GetObject(root, section), field, section + "." + field);
+            foreach (var sectionObject in GetObjects(root, section))
+                Visit(sectionObject, field, section + "." + field);
         foreach (var (section, collection, field) in NestedFields)
-        {
-            var items = GetArray(GetObject(root, section), collection);
-            if (items is null) continue;
-            for (var i = 0; i < items.Count; i++)
-                Visit(items[i] as JsonObject, field, $"{section}.{collection}[{i}].{field}");
-        }
+            foreach (var sectionObject in GetObjects(root, section))
+                foreach (var items in GetArrays(sectionObject, collection))
+                    for (var i = 0; i < items.Count; i++)
+                        Visit(items[i] as JsonObject, field, $"{section}.{collection}[].{field}");
         foreach (var (collection, field) in RootArrayFields)
-        {
-            var items = GetArray(root, collection);
-            if (items is null) continue;
-            for (var i = 0; i < items.Count; i++)
-                Visit(items[i] as JsonObject, field, $"{collection}[{i}].{field}");
-        }
+            foreach (var items in GetArrays(root, collection))
+                for (var i = 0; i < items.Count; i++)
+                    Visit(items[i] as JsonObject, field, $"{collection}[].{field}");
 
         if (pending.Count == 0) return root.ToJsonString(ConfigStore.WriteOpts);
         byte[] key;
@@ -185,20 +189,18 @@ internal sealed class SecretVault
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    private static JsonObject? GetObject(JsonObject? parent, string name) =>
-        parent is not null && TryProperty(parent, name, out _, out var node) ? node as JsonObject : null;
-
-    private static JsonArray? GetArray(JsonObject? parent, string name) =>
-        parent is not null && TryProperty(parent, name, out _, out var node) ? node as JsonArray : null;
-
-    private static bool TryProperty(JsonObject owner, string name, out string actual, out JsonNode? value)
+    private static IEnumerable<JsonObject> GetObjects(JsonObject parent, string name)
     {
-        foreach (var pair in owner)
-            if (pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
-            { actual = pair.Key; value = pair.Value; return true; }
-        actual = "";
-        value = null;
-        return false;
+        foreach (var pair in parent)
+            if (pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase) && pair.Value is JsonObject value)
+                yield return value;
+    }
+
+    private static IEnumerable<JsonArray> GetArrays(JsonObject parent, string name)
+    {
+        foreach (var pair in parent)
+            if (pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase) && pair.Value is JsonArray value)
+                yield return value;
     }
 }
 
