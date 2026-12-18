@@ -1,5 +1,6 @@
 package net.oxog.phonebox.deskpanel
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -220,6 +221,7 @@ class AgentLink internal constructor(
         return true
     }
 
+    @SuppressLint("ApplySharedPref")
     fun forget(id: String) = synchronized(pcsLock) {
         val rest = pcs.filter { it.id != id }
         if (!savePcs(rest, if (activeId == id) rest.firstOrNull()?.id else activeId)) return@synchronized
