@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using PhoneBox.Agent;
 using Xunit;
+using Sigstore;
 
 /// <summary>
 /// Updater: picking the assets of a release and checking downloads against its SHA256SUMS. The fixture is the real
@@ -155,6 +156,49 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
               { "name": "PhoneBoxAgent-1.0.0-linux-x64.tar.gz", "browser_download_url": "https://example.invalid/PhoneBoxAgent-1.0.0-linux-x64.tar.gz" } ] }
             """);
         Assert.Null(UpdateService.SelectAssets(doc.RootElement, "linux-x64").AgentZip);
+    }
+
+    [Fact]
+    public void ProvenancePolicyPinsTheExactGitHubReleaseWorkflow()
+    {
+        var policy = UpdateService.ProvenancePolicyFor("ersinkoc/phonebox");
+        var identity = policy.CertificateIdentity!;
+        Assert.Equal("https://token.actions.githubusercontent.com", identity.Issuer);
+        Assert.Equal(
+            @"(?i)^https://github\\.com/ersinkoc/phonebox/\\.github/workflows/release\\.yml@refs/heads/main$",
+            identity.SubjectAlternativeNamePattern);
+        Assert.Equal("https://github.com/ersinkoc/phonebox", identity.Extensions!.SourceRepositoryUri);
+        Assert.Equal("refs/heads/main", identity.Extensions.SourceRepositoryRef);
+        Assert.Equal("github-hosted", identity.Extensions.RunnerEnvironment);
+    }
+
+    [Fact]
+    public void ProvenancePolicyRejectsMalformedRepositoryNames()
+    {
+        Assert.Throws<InvalidOperationException>(() => UpdateService.ProvenancePolicyFor("https://evil.example/repo"));
+        Assert.Throws<InvalidOperationException>(() => UpdateService.ProvenancePolicyFor("owner/repo/extra"));
+    }
+
+    [Fact]
+    public void AttestationMustContainTheExactDownloadedArtifactDigest()
+    {
+        var digest = new string('a', 64);
+        var statement = new InTotoStatement
+        {
+            Type = "https://in-toto.io/Statement/v1",
+            PredicateType = "https://slsa.dev/provenance/v1",
+            Subject =
+            [
+                new InTotoSubject
+                {
+                    Name = "dist/PhoneBoxAgent-win-x64.zip",
+                    Digest = new Dictionary<string, string> { ["sha256"] = digest }
+                }
+            ]
+        };
+        Assert.True(UpdateService.AttestationSubjectMatches(statement, digest));
+        Assert.False(UpdateService.AttestationSubjectMatches(statement, new string('b', 64)));
+        Assert.False(UpdateService.AttestationSubjectMatches(null, digest));
     }
 
     [Fact]
@@ -656,7 +700,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         }
     }
 
-    internal sealed class FakeReleaseHandler(string relJson, byte[] apk, string sums, Action? onApk = null, string attestation = "{\\\"test\\\":\\\"bundle\\\"}") : HttpMessageHandler
+    internal sealed class FakeReleaseHandler(string relJson, byte[] apk, string sums, Action? onApk = null, string attestation = "{}") : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
