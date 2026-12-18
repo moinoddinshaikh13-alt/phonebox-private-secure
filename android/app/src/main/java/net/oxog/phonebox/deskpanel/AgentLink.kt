@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import android.webkit.WebSettings
 import androidx.webkit.WebViewCompat
 import org.json.JSONArray
@@ -65,6 +66,7 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
     }
 
     private val prefs = context.getSharedPreferences(PAIRING_PREFS, Context.MODE_PRIVATE)
+    private val secretPrefs = SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PAIRING_PREFS))
 
     /**
      * A computer this phone is paired with; the certificate fingerprint is its id. [macs] are the MAC addresses of its
@@ -91,11 +93,22 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
             val token = prefs.getString("token", null)
             if (fp != null && token != null) {
                 val pc = Pc(fp, prefs.getString("pc", "") ?: "", prefs.getString("hosts", "")!!.split(',').filter { it.isNotBlank() }, prefs.getInt("port", 8766), token)
-                prefs.edit().clear().putString("pcs", JSONArray().put(pc.json()).toString()).putString("active", fp).apply()
+                val encrypted = try { secretPrefs.encode(JSONArray().put(pc.json()).toString()) }
+                catch (error: Exception) {
+                    Log.e("PhoneBox.AgentLink", "Unable to migrate the legacy pairing", error)
+                    return emptyList()
+                }
+                val saved = prefs.edit()
+                    .remove("enabled").remove("fingerprint").remove("token").remove("pc").remove("hosts").remove("port")
+                    .putString("pcs", encrypted).putString("active", fp).commit()
+                if (!saved) {
+                    Log.e("PhoneBox.AgentLink", "Unable to persist the encrypted legacy pairing")
+                    return emptyList()
+                }
             }
         }
         return try {
-            val a = JSONArray(prefs.getString("pcs", "[]"))
+            val a = JSONArray(secretPrefs.getString("pcs", "[]") ?: return emptyList())
             (0 until a.length()).mapNotNull { runCatching { Pc.from(a.getJSONObject(it)) }.getOrNull() }
         } catch (_: Exception) { emptyList() }
     }
@@ -115,7 +128,12 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
         val gone = pcs.map { it.id }.toSet() - list.map { it.id }.toSet()
         pcs = list
         activeId = active
-        val edit = prefs.edit().putString("pcs", JSONArray().apply { list.forEach { put(it.json()) } }.toString()).putString("active", active)
+        val encrypted = try { secretPrefs.encode(JSONArray().apply { list.forEach { put(it.json()) } }.toString()) }
+        catch (error: Exception) {
+            Log.e("PhoneBox.AgentLink", "Unable to encrypt paired computer credentials", error)
+            return
+        }
+        val edit = prefs.edit().putString("pcs", encrypted).putString("active", active)
         gone.forEach {
             edit.remove(manualKey(it)).remove(foundKey(it)).remove(lookKey(it))
             preferredHosts.forget(it)
@@ -237,7 +255,7 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
      * clipboard service, notifications) loads the list once, and another one may have forgotten the computer since.
      */
     private fun stillPaired(id: String): Boolean = try {
-        val a = JSONArray(prefs.getString("pcs", "[]"))
+        val a = JSONArray(secretPrefs.getString("pcs", "[]") ?: return false)
         (0 until a.length()).any { a.getJSONObject(it).optString("id") == id }
     } catch (_: Exception) { false }
 
