@@ -171,6 +171,12 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         Assert.Equal("https://github.com/ersinkoc/phonebox", identity.Extensions!.SourceRepositoryUri);
         Assert.Equal("refs/heads/main", identity.Extensions.SourceRepositoryRef);
         Assert.Equal("github-hosted", identity.Extensions.RunnerEnvironment);
+        Assert.Matches(identity.SubjectAlternativeNamePattern,
+            "https://github.com/ersinkoc/phonebox/.github/workflows/release.yml@refs/heads/main");
+        Assert.DoesNotMatch(identity.SubjectAlternativeNamePattern,
+            "https://github.com/ersinkoc/phonebox/.github/workflows/build.yml@refs/heads/main");
+        Assert.DoesNotMatch(identity.SubjectAlternativeNamePattern,
+            "https://github.com/ersinkoc/phonebox/.github/workflows/release.yml@refs/heads/feature");
     }
 
     [Fact]
@@ -215,6 +221,18 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         Assert.Null(r.AgentZip);
         Assert.NotNull(r.Apk);
         Assert.NotNull(r.Attestation);
+    }
+
+    [Fact]
+    public void AReleaseWithoutSignedProvenanceHasNoTrustAsset()
+    {
+        using var doc = JsonDocument.Parse("""
+            { "tag_name": "v1.0.0", "html_url": "https://example.invalid", "assets": [
+              { "name": "PhoneBox-1.0.0.apk", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.apk" } ] }
+            """);
+        var release = UpdateService.SelectAssets(doc.RootElement, "win-x64");
+        Assert.NotNull(release.Apk);
+        Assert.Null(release.Attestation);
     }
 
     [Fact]
