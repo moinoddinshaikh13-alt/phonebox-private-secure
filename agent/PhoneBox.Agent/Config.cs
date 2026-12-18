@@ -2176,7 +2176,8 @@ public sealed partial class ConfigStore(string path)
             var cfg = JsonSerializer.Deserialize<AgentConfig>(JsonSerializer.Serialize(_config, WriteOpts), ReadOpts)!;
             cfg.Plugins = next;
             try { var after = WriteLocked(cfg); _pluginScope.Value?.Note(before, after); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _pluginScope.Value?.Fail(); return "The settings could not be written: " + ex.Message; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecretVaultException)
+            { _pluginScope.Value?.Fail(); return "The settings could not be written securely: " + ex.Message; }
             return null;
         }
     }
@@ -2267,7 +2268,8 @@ public sealed partial class ConfigStore(string path)
             RefreshLocked();
             if (_secretLoadFailed) return "The stored secrets could not be unlocked; no settings were changed.";
             cfg.Plugins = _config.Plugins;
-            savedVersion = WriteLocked(cfg);
+            try { savedVersion = WriteLocked(cfg); }
+            catch (SecretVaultException ex) { return "Secure storage could not be accessed; no settings were saved: " + ex.Message; }
         }
         return null;
     }
