@@ -78,6 +78,34 @@ class SecretPrefsTest {
     }
 
     @Test
+    fun unreadableExistingUsbKeyIsPreservedInsteadOfSilentlyRotated() {
+        val backing = prefs()
+        val originalKey = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+        val wrongKey = SecretKeySpec(ByteArray(32) { (it + 41).toByte() }, "AES")
+        val originalSecrets = SecretPrefs(backing, SecretKeyProvider { originalKey })
+        assertTrue(originalSecrets.putString("key", "original-usb-pairing-token-which-is-long-enough"))
+        val storedCiphertext = backing.getString("key", null)
+
+        val unreadableSecrets = SecretPrefs(backing, SecretKeyProvider { wrongKey })
+        val failure = runCatching { UsbKey.loadOrCreate(backing, unreadableSecrets) }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertEquals(storedCiphertext, backing.getString("key", null))
+    }
+
+    @Test
+    fun missingUsbKeyIsCreatedAndPersistedEncrypted() {
+        val backing = prefs()
+        val encrypted = secrets(backing)
+
+        val made = UsbKey.loadOrCreate(backing, encrypted)
+
+        assertTrue(made.length >= 32)
+        assertTrue(backing.getString("key", null)!!.startsWith(SecretPrefs.PREFIX))
+        assertEquals(made, encrypted.getString("key", null))
+    }
+
+    @Test
     fun nullRemovesTheStoredSecret() {
         val backing = prefs()
         val encrypted = secrets(backing)
