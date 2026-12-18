@@ -585,6 +585,8 @@ app.MapGet("/favicon.ico", () => AppPaths.Resource("phonebox.ico") is { } s ? Re
 // The version lets the settings page save only over what it loaded (X-Config-Version, see ConfigStore.Save).
 app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res) =>
 {
+    if (!cfg.SecretStorageAvailable)
+        return Results.Json(new { error = "PhoneBox cannot unlock its saved secrets. Unlock the operating-system key store and restart the agent; no settings were changed." }, statusCode: StatusCodes.Status503ServiceUnavailable);
     var (config, version) = cfg.GetLive();
     var settings = JsonSerializer.SerializeToNode(config, ConfigStore.WriteOpts)!.AsObject();
     // Only a same-origin browser fetch from the desktop settings page gets the keys and tokens (see SettingsSecrets).
@@ -612,6 +614,8 @@ app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res)
 
 app.MapPut("/api/settings", async (HttpRequest req, ConfigStore cfg, ControlDeck deck, PhotoFrame photos, CameraFeeds cameras, ShortcutIconUploads icons, OutputIcons outputIcons, PagePictures pagePictures, ILogger<Program> log, CancellationToken ct) =>
 {
+    if (!cfg.SecretStorageAvailable)
+        return Results.Json(new { error = "PhoneBox cannot unlock its saved secrets. Unlock the operating-system key store and restart the agent; no settings were changed." }, statusCode: StatusCodes.Status503ServiceUnavailable);
     if (req.ContentType?.StartsWith("application/json") != true) return Results.StatusCode(415);
     using var r = new StreamReader(req.Body);
     long? expected = long.TryParse(req.Headers["X-Config-Version"], out var v) ? v : null; // scripts may leave it out
@@ -2619,6 +2623,7 @@ public partial class Program
         System.Security.Cryptography.X509Certificates.X509Certificate2? lanCert, int lanPort)
     {
         var connection = req.HttpContext.Connection;
+        if (!cfg.SecretStorageAvailable) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         // the Wi-Fi settings are read before the request is checked: a Disconnect that commits after the check must not
         // hand this request the replacement key (a phone that is still allowed gets it on its next try)
         var lan = cfg.Get().Lan;
@@ -2646,6 +2651,7 @@ public partial class Program
     internal static async Task<IResult> ClaimPairingAsync(HttpRequest req, ConfigStore cfg, PairingCodes codes,
         System.Security.Cryptography.X509Certificates.X509Certificate2? lanCert, int lanPort, ILogger log)
     {
+        if (!cfg.SecretStorageAvailable) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!cfg.Get().Lan.Enabled || lanCert is null || req.ContentLength is > 1024) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var code = await PairingCodes.ReadClaimCodeAsync(req);
         var lan = cfg.Get().Lan;
