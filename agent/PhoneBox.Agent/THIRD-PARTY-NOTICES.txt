@@ -295,11 +295,11 @@ MIT License, Copyright (c) 2026 VedSoni-dev
 
 --------------------------------------------------------------------------------
 
-Sigstore 1.2.0
+Sigstore 1.1.1
 https://github.com/mitchdenny/sigstore-dotnet
 MIT License, Copyright (c) Mitch Denny
 
-BouncyCastle.Cryptography 2.7.0 (used by Sigstore for Ed25519 verification)
+Tuf 1.1.1 (The Update Framework client used by Sigstore)\nhttps://github.com/mitchdenny/sigstore-dotnet\nMIT License, Copyright (c) Mitch Denny\n\nBouncyCastle.Cryptography 2.7.0 (used by Sigstore for Ed25519 verification)
 https://github.com/bcgit/bc-csharp
 MIT License, Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.
 (the same MIT terms as below)
