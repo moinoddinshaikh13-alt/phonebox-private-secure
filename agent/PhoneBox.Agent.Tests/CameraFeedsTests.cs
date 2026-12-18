@@ -147,7 +147,8 @@ public sealed class CameraFeedsTests : IDisposable
     [Fact]
     public void InvalidCameraAddressCannotBecomeAnFfconcatManifest()
     {
-        var source = Store().Get().Cameras.Sources[0] with { Url = "file:///etc/passwd" };
+        var source = Store().Get().Cameras.Sources[0];
+        source.Url = "file:///etc/passwd";
         Assert.Throws<InvalidOperationException>(() => CameraFeeds.InputManifest(source));
     }
 
