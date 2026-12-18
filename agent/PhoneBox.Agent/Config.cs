@@ -2069,19 +2069,13 @@ public sealed partial class ConfigStore(string path)
                 _secretLoadFailed = false;
                 if (needsMigration)
                 {
-                    // Do not copy the legacy plaintext file to .bak: migrate the current file first, then make the
-                    // backup from the encrypted result so neither copy retains credentials in plaintext.
-                    try { WriteLocked(loaded, backup: false); }
+                    // Replace any stale plaintext backup with an encrypted snapshot before replacing the legacy file.
+                    // A crash between these writes must never leave an old plaintext .bak behind.
+                    try { WriteLocked(loaded, backup: true, backupFromNew: true); }
                     catch (Exception ex)
                     {
                         _secretLoadFailed = true;
                         throw new SecretVaultException("The legacy settings were read, but could not be encrypted; no settings were changed.", ex);
-                    }
-                    try { AppPaths.CopyPrivate(path, path + ".bak"); }
-                    catch (Exception)
-                    {
-                        // A stale plaintext backup is worse than no backup. The current settings are already encrypted.
-                        try { File.Delete(path + ".bak"); } catch { }
                     }
                 }
                 else
@@ -2288,7 +2282,7 @@ public sealed partial class ConfigStore(string path)
     }
 
     /// <summary>Writes <paramref name="cfg"/> as the settings file (under the lock) and returns its version.</summary>
-    private long WriteLocked(AgentConfig cfg, bool backup = true)
+    private long WriteLocked(AgentConfig cfg, bool backup = true, bool backupFromNew = false)
     {
         var before = File.GetLastWriteTimeUtc(path);
         var directory = System.IO.Path.GetDirectoryName(path);
@@ -2296,7 +2290,15 @@ public sealed partial class ConfigStore(string path)
         var tmp = path + ".tmp";
         var protectedJson = _secretVault.ProtectConfig(JsonSerializer.Serialize(cfg, WriteOpts));
         AppPaths.WriteAllTextPrivate(tmp, protectedJson);
-        if (backup && File.Exists(path)) AppPaths.CopyPrivate(path, path + ".bak");
+        if (backup && File.Exists(path))
+        {
+            if (backupFromNew)
+            {
+                if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+                AppPaths.WriteAllTextPrivate(path + ".bak", protectedJson);
+            }
+            else AppPaths.CopyPrivate(path, path + ".bak");
+        }
         File.Move(tmp, path, overwrite: true);
         Advance(before);
         _config = cfg;
