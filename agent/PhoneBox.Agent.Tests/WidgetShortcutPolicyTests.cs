@@ -51,7 +51,7 @@ public sealed class WidgetShortcutPolicyTests
                 {"id":"child1","type":"html","enabled":true,"options":{"allowedShortcuts":["safe"]}},
                 {"id":"child2","type":"html","enabled":true,"options":{"allowedShortcuts":[]}}
             ]}}]}""");
-        Assert.True(WidgetShortcutPolicy.Allows(config, "p", "child1", "safe"));
+        Assert.True(WidgetShortcutPolicy.Allows(config, "p", "stack1:child1", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1:child2", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1", "safe"));
     }
