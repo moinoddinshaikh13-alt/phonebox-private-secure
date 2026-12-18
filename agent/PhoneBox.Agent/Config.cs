@@ -2066,17 +2066,30 @@ public sealed partial class ConfigStore(string path)
             {
                 var (plainJson, needsMigration) = _secretVault.UnprotectConfig(File.ReadAllText(path));
                 var loaded = Normalize(JsonSerializer.Deserialize<AgentConfig>(plainJson, ReadOpts) ?? new());
-                _config = loaded;
-                _stamp = stamp;
                 _secretLoadFailed = false;
                 if (needsMigration)
                 {
                     // Do not copy the legacy plaintext file to .bak: migrate the current file first, then make the
                     // backup from the encrypted result so neither copy retains credentials in plaintext.
-                    WriteLocked(loaded, backup: false);
-                    AppPaths.CopyPrivate(path, path + ".bak");
+                    try { WriteLocked(loaded, backup: false); }
+                    catch (Exception ex)
+                    {
+                        _secretLoadFailed = true;
+                        throw new SecretVaultException("The legacy settings were read, but could not be encrypted; no settings were changed.", ex);
+                    }
+                    try { AppPaths.CopyPrivate(path, path + ".bak"); }
+                    catch (Exception)
+                    {
+                        // A stale plaintext backup is worse than no backup. The current settings are already encrypted.
+                        try { File.Delete(path + ".bak"); } catch { }
+                    }
                 }
-                else Replaced?.Invoke(_config);
+                else
+                {
+                    _config = loaded;
+                    _stamp = stamp;
+                    Replaced?.Invoke(_config);
+                }
             }
             PublishSnapshotLocked();
         }
