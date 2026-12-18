@@ -1350,8 +1350,10 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 if (!AttestationSubjectMatches(untrustedStatement, digest)) continue;
                 try
                 {
-                    await using var artifact = File.OpenRead(artifactPath);
-                    var result = await ProvenanceVerifier.Value.VerifyStreamAsync(artifact, bundle, policy, ct);
+                    // Sigstore authenticates the DSSE statement; explicitly bind that signed statement to the
+                    // downloaded bytes because DSSE verification alone does not compare the in-toto subject digest.
+                    var result = await ProvenanceVerifier.Value.VerifyDigestAsync(
+                        Convert.FromHexString(digest), HashAlgorithmType.Sha256, bundle, policy, ct);
                     var statement = result.Statement;
                     if (statement is null
                         || statement.Type != "https://in-toto.io/Statement/v1"
