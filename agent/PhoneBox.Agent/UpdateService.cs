@@ -1261,7 +1261,6 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         if (release.Attestation is null)
             throw new InvalidOperationException($"release {release.Version} has no signed provenance bundle; {localName} was not installed");
 
-        string? sumsText = null;
         if (release.Sums is null && requireSums)
             throw new InvalidOperationException($"release {release.Version} has no SHA256SUMS file, so {localName} cannot be checked and the update was not installed");
         if (release.Sums is not null)
@@ -1271,8 +1270,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             for (var attempt = 0; attempt < 2 && expected is null; attempt++)
             {
                 var sumsPath = await DownloadAsync(release.Sums, sumsName, ct);
-                sumsText = await File.ReadAllTextAsync(sumsPath, ct);
-                expected = ExpectedSha256(sumsText, AssetName(url));
+                expected = ExpectedSha256(await File.ReadAllTextAsync(sumsPath, ct), AssetName(url));
                 if (expected is null) File.Delete(sumsPath); // not a listing, or an older copy: fetch it again
             }
             if (expected is null)
@@ -1287,8 +1285,16 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                     var path = await DownloadAsync(url, localName, ct);
                     if (HashMatches(path, expected))
                     {
-                        await VerifyProvenanceAsync(release, AssetName(url), path, ct);
-                        return path;
+                        try
+                        {
+                            await VerifyProvenanceAsync(release, AssetName(url), path, ct);
+                            return path;
+                        }
+                        catch
+                        {
+                            DeleteQuietly(path); // an artifact is never left ready for installation until provenance passes
+                            throw;
+                        }
                     }
                     File.Delete(path); // never reuse a copy that does not match
                     log.LogWarning("{Name} does not match the release checksum; downloading it again", AssetName(url));
@@ -1300,8 +1306,23 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         // Older releases without a checksum listing are still accepted only when the signed provenance proves the exact
         // downloaded bytes. This is not an unchecked-update fallback.
         var downloaded = await DownloadAsync(url, localName, ct);
-        await VerifyProvenanceAsync(release, AssetName(url), downloaded, ct);
-        return downloaded;
+        try
+        {
+            await VerifyProvenanceAsync(release, AssetName(url), downloaded, ct);
+            return downloaded;
+        }
+        catch
+        {
+            DeleteQuietly(downloaded);
+            throw;
+        }
+    }
+
+    private static void DeleteQuietly(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private async Task VerifyProvenanceAsync(Release release, string assetName, string artifactPath, CancellationToken ct)
@@ -1309,40 +1330,47 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         var bundleUrl = release.Attestation ?? throw new InvalidOperationException("The release has no signed provenance bundle");
         var bundleName = AssetName(bundleUrl);
         var bundlePath = await DownloadAsync(bundleUrl, bundleName, ct);
-        if (ProvenanceVerifierOverride is { } testVerifier)
+        try
         {
-            await testVerifier(release, assetName, artifactPath, ct);
-            return;
-        }
-        if (new FileInfo(bundlePath).Length is <= 0 or > 5 * 1024 * 1024)
-            throw new InvalidOperationException("The release provenance bundle is empty or exceeds the 5 MiB safety limit");
-
-        var digest = Sha256Hex(artifactPath);
-        var bundles = ParseSigstoreBundles(await File.ReadAllTextAsync(bundlePath, ct));
-        var policy = ProvenancePolicyFor(release.Repository);
-        VerificationException? lastFailure = null;
-        foreach (var bundle in bundles)
-        {
-            var untrustedStatement = bundle.DsseEnvelope?.GetStatement();
-            if (!AttestationSubjectMatches(untrustedStatement, digest)) continue;
-            try
+            if (ProvenanceVerifierOverride is { } testVerifier)
             {
-                await using var artifact = File.OpenRead(artifactPath);
-                var result = await ProvenanceVerifier.Value.VerifyStreamAsync(artifact, bundle, policy, ct);
-                if (result.Statement?.Type != "https://in-toto.io/Statement/v1"
-                    || result.Statement.PredicateType != "https://slsa.dev/provenance/v1"
-                    || !AttestationSubjectMatches(result.Statement, digest))
-                    throw new InvalidOperationException("The signed provenance does not attest this exact artifact as SLSA build provenance v1");
-                log.LogInformation("verified Sigstore build provenance for {Asset} from {Repository}; signer {Signer}",
-                    assetName, release.Repository, result.SignerIdentity?.SubjectAlternativeName);
+                await testVerifier(release, assetName, artifactPath, ct);
                 return;
             }
-            catch (VerificationException ex) { lastFailure = ex; }
+            if (new FileInfo(bundlePath).Length is <= 0 or > 5 * 1024 * 1024)
+                throw new InvalidOperationException("The release provenance bundle is empty or exceeds the 5 MiB safety limit");
+
+            var digest = Sha256Hex(artifactPath);
+            var bundles = ParseSigstoreBundles(await File.ReadAllTextAsync(bundlePath, ct));
+            var policy = ProvenancePolicyFor(release.Repository);
+            VerificationException? lastFailure = null;
+            foreach (var bundle in bundles)
+            {
+                var untrustedStatement = bundle.DsseEnvelope?.GetStatement();
+                if (!AttestationSubjectMatches(untrustedStatement, digest)) continue;
+                try
+                {
+                    await using var artifact = File.OpenRead(artifactPath);
+                    var result = await ProvenanceVerifier.Value.VerifyStreamAsync(artifact, bundle, policy, ct);
+                    if (result.Statement?.Type != "https://in-toto.io/Statement/v1"
+                        || result.Statement.PredicateType != "https://slsa.dev/provenance/v1"
+                        || !AttestationSubjectMatches(result.Statement, digest))
+                        throw new InvalidOperationException("The signed provenance does not attest this exact artifact as SLSA build provenance v1");
+                    log.LogInformation("verified Sigstore build provenance for {Asset} from {Repository}; signer {Signer}",
+                        assetName, release.Repository, result.SignerIdentity?.SubjectAlternativeName);
+                    return;
+                }
+                catch (VerificationException ex) { lastFailure = ex; }
+            }
+            throw new InvalidOperationException(
+                $"No valid GitHub Actions release.yml provenance attests the exact SHA-256 of {assetName} for {release.Repository}"
+                + (lastFailure is null ? "" : ": " + lastFailure.Message), lastFailure);
         }
-        try { File.Delete(bundlePath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        throw new InvalidOperationException(
-            $"No valid GitHub Actions release.yml provenance attests the exact SHA-256 of {assetName} for {release.Repository}"
-            + (lastFailure is null ? "" : ": " + lastFailure.Message), lastFailure);
+        catch
+        {
+            DeleteQuietly(bundlePath);
+            throw;
+        }
     }
 
     internal static VerificationPolicy ProvenancePolicyFor(string repository)
