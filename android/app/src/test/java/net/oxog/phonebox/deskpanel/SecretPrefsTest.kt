@@ -1,0 +1,77 @@
+package net.oxog.phonebox.deskpanel
+
+import android.content.Context
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import javax.crypto.spec.SecretKeySpec
+import java.util.UUID
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SecretPrefsTest {
+    private fun prefs() = RuntimeEnvironment.getApplication()
+        .getSharedPreferences("secret-prefs-test-${UUID.randomUUID()}", Context.MODE_PRIVATE)
+
+    private fun secrets(prefs: android.content.SharedPreferences): SecretPrefs {
+        val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+        return SecretPrefs(prefs, SecretKeyProvider { key })
+    }
+
+    @Test
+    fun legacyPlaintextIsMigratedBeforeItIsReturned() {
+        val backing = prefs()
+        val secret = "phonebox-test-token-should-not-remain-in-preferences"
+        backing.edit().putString("token", secret).commit()
+
+        val encrypted = secrets(backing)
+        assertEquals(secret, encrypted.getString("token"))
+        val stored = backing.getString("token", null)!!
+
+        assertTrue(stored.startsWith(SecretPrefs.PREFIX))
+        assertFalse(stored.contains(secret))
+        assertEquals(secret, secrets(backing).getString("token"))
+    }
+
+    @Test
+    fun valuesUseFreshGcmNoncesAndCanBeReadByANewInstance() {
+        val backing = prefs()
+        val encrypted = secrets(backing)
+        val first = encrypted.encode("same secret")
+        val second = encrypted.encode("same secret")
+
+        assertNotEquals(first, second)
+        assertTrue(encrypted.putString("token", "same secret"))
+        assertEquals("same secret", secrets(backing).getString("token"))
+    }
+
+    @Test
+    fun authenticationFailureNeverFallsBackToCiphertextAsPlaintext() {
+        val backing = prefs()
+        val encrypted = secrets(backing)
+        assertTrue(encrypted.putString("token", "important secret"))
+        val original = backing.getString("token", null)!!
+        val damaged = original.dropLast(2) + "AA"
+        backing.edit().putString("token", damaged).commit()
+
+        assertNull(encrypted.getString("token"))
+        assertEquals(damaged, backing.getString("token", null))
+    }
+
+    @Test
+    fun nullRemovesTheStoredSecret() {
+        val backing = prefs()
+        val encrypted = secrets(backing)
+        assertTrue(encrypted.putString("token", "secret"))
+        assertTrue(encrypted.putString("token", null))
+        assertNull(backing.getString("token", null))
+        assertNull(encrypted.getString("token"))
+    }
+}
