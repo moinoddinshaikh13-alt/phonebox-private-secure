@@ -8,10 +8,10 @@ This repository is the working derivative of [PhoneBox](https://github.com/ersin
 - [x] Dedicated hardening branch created: `security/hardening-baseline`.
 - [x] Import application source, tests, documentation and MIT license from reviewed upstream commit `bf7e4315c311a621b52e367b7691720a1c2bfbc4`.
 - [x] Verify imported source tree and restore all seven current upstream GitHub Actions workflows.
-- [ ] Implement remediations with regression tests.
+- [ ] Complete all remediations with regression tests (PR #2: PB-01/PB-02; PR #3: PB-04; PR #4: PB-07 are in progress and awaiting CI).
 - [ ] Validate Windows and Android behavior before release.
 
-**Current state:** This is now a runnable source baseline, not an audit-only repository. The import used a deliberate history filter to work around GitHub Actions' restricted `GITHUB_TOKEN`: `.github/workflows` was removed from the imported upstream commit history, then all seven workflow files present at the reviewed upstream commit were restored at the new branch tip through the GitHub integration. Application source, tests, docs, LICENSE and rewritten release tags were retained. Therefore this is not a byte-for-byte/pristine Git history mirror: historical workflow-file changes are not preserved, and `upstream/main-filtered` is explicitly a filtered-history reference. `main` and `security/hardening-baseline` currently point to the same imported baseline.
+**Current state:** This is now a runnable source baseline, not an audit-only repository. The import used a deliberate history filter to work around GitHub Actions' restricted `GITHUB_TOKEN`: `.github/workflows` was removed from the imported upstream commit history, then all seven workflow files present at the reviewed upstream commit were restored at the new branch tip through the GitHub integration. Application source, tests, docs, LICENSE and rewritten release tags were retained. Therefore this is not a byte-for-byte/pristine Git history mirror: historical workflow-file changes are not preserved, and `upstream/main-filtered` is explicitly a filtered-history reference. `main` remains the imported baseline. `security/hardening-baseline` carries PB-01/PB-02 work (PR #2), `security/rtsp-credentials` carries PB-04 (PR #3), and `security/android-keystore` carries PB-07 (PR #4).
 
 ## Development principles
 
