@@ -57,15 +57,30 @@ object UsbKey {
             cached?.let { return it }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val secrets = SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PREFS))
-            val key = runCatching { secrets.getString(KEY, null) }.getOrNull()?.takeIf { it.length >= 32 } ?: run {
-                val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
-                val made = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-                if (!secrets.putString(KEY, made)) throw IllegalStateException("Unable to persist the encrypted USB key")
-                made
-            }
+            val key = loadOrCreate(prefs, secrets)
             cached = key
             return key
         }
+    }
+
+    /**
+     * Create a USB key only when no key has ever been stored. If an existing value cannot be decrypted or validated,
+     * fail closed and preserve it: silently replacing it would strand the agent with a different USB credential.
+     */
+    internal fun loadOrCreate(prefs: android.content.SharedPreferences, secrets: SecretPrefs): String {
+        if (prefs.contains(KEY)) {
+            val existing = secrets.getString(KEY, null)
+                ?: throw IllegalStateException("Unable to decrypt the stored USB key; re-pairing is required")
+            if (existing.length < 32)
+                throw IllegalStateException("The stored USB key is invalid; re-pairing is required")
+            return existing
+        }
+
+        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val made = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        if (!secrets.putString(KEY, made))
+            throw IllegalStateException("Unable to persist the encrypted USB key")
+        return made
     }
 }
 
