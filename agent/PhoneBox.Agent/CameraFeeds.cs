@@ -613,18 +613,29 @@ internal sealed class FfmpegRun : ICameraRun
     public string? LastError { get { lock (_errors) return _errors.Count == 0 ? null : string.Join(" | ", _errors); } }
 
     public static FfmpegRun Start(string ffmpeg, CameraSource source, DisplayRect? area, Action<byte[]> onFrame) =>
-        Start(ffmpeg, CameraFeeds.Arguments(source, area), onFrame);
+        Start(ffmpeg, CameraFeeds.Arguments(source, area), onFrame, CameraFeeds.InputManifest(source));
 
     /// <summary>ffmpeg with the arguments given (a Bambu printer's camera stream needs its own).</summary>
-    public static FfmpegRun Start(string ffmpeg, IEnumerable<string> args, Action<byte[]> onFrame)
+    public static FfmpegRun Start(string ffmpeg, IEnumerable<string> args, Action<byte[]> onFrame) =>
+        Start(ffmpeg, args, onFrame, null);
+
+    private static FfmpegRun Start(string ffmpeg, IEnumerable<string> args, Action<byte[]> onFrame, string? standardInput)
     {
         var psi = new ProcessStartInfo(ffmpeg)
         {
-            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = standardInput is not null,
             UseShellExecute = false, CreateNoWindow = true,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         var p = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg did not start");
+        if (standardInput is not null)
+        {
+            // The manifest is small and contains the RTSP URL. Write it through the private pipe, then close stdin:
+            // -nostdin disables interactive commands but does not disable the explicit pipe:0 input.
+            try { p.StandardInput.Write(standardInput); p.StandardInput.Close(); }
+            catch (IOException) { try { p.StandardInput.Close(); } catch { } }
+            catch (ObjectDisposedException) { }
+        }
         if (OperatingSystem.IsWindows()) JobObject.Track(p); // ends with the agent, even if the agent is killed
         var run = new FfmpegRun(p);
         run._stdout = Task.Run(async () =>
