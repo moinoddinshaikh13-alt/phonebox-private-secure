@@ -11,7 +11,7 @@ using Xunit;
 using Sigstore;
 
 /// <summary>
-/// Updater: picking the assets of a release and checking downloads against its SHA256SUMS. The fixture is the real
+/// Updater: picking release assets and checking downloads against SHA256SUMS plus signed GitHub Actions provenance. The fixture is the real
 /// v0.9.9 release (metadata from the GitHub API and its SHA256SUMS-0.9.9.txt), so a change to how release.yml names
 /// the assets shows up here before it can stop the updates of installed agents.
 /// </summary>
@@ -91,6 +91,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         Assert.Equal($"PhoneBoxAgent-0.9.9-{rid}.zip", UpdateService.AssetName(r.AgentZip!));
         Assert.Equal("PhoneBox-0.9.9.apk", UpdateService.AssetName(r.Apk!));
         Assert.Equal("SHA256SUMS-0.9.9.txt", UpdateService.AssetName(r.Sums!));
+        Assert.Equal("PhoneBox-0.9.9.intoto.jsonl", UpdateService.AssetName(r.Attestation!));
         Assert.NotNull(UpdateService.ExpectedSha256(Sums099, UpdateService.AssetName(r.AgentZip!)));
         Assert.NotNull(UpdateService.ExpectedSha256(Sums099, UpdateService.AssetName(r.Apk!)));
     }
@@ -212,6 +213,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         Assert.Null(r.Sums);
         Assert.Null(r.AgentZip);
         Assert.NotNull(r.Apk);
+        Assert.NotNull(r.Attestation);
     }
 
     [Fact]
