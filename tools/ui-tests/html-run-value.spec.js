@@ -13,9 +13,10 @@ const sent = (page) => page.evaluate(() => window.__runs.map((r) => r.url));
 const paths = (page) => page.evaluate(() => window.__runs.map((r) => r.path));
 
 async function open(page, extraOptions = {}) {
+  const { activate = true, ...widgetOptions } = extraOptions;
   await page.addInitScript((config) => localStorage.setItem('pb-demo-config', config), JSON.stringify({
     night: { enabled: false }, rules: [], shortcuts: SHORTCUTS,
-    pages: [{ id: 'html-test', title: 'Remote', widgets: [{ id: 'h0', type: 'html', x: 0, y: 0, w: 6, h: 6, options: { html: '<p>remote</p>', allowedShortcuts: ['seek', 'other'], ...extraOptions } }] }],
+    pages: [{ id: 'html-test', title: 'Remote', widgets: [{ id: 'h0', type: 'html', x: 0, y: 0, w: 6, h: 6, options: { html: '<button id="gesture">gesture</button>', allowedShortcuts: ['seek', 'other'], ...widgetOptions } }] }],
   }));
   await page.goto('/panel/');
   // Unit tests exercise the bridge deterministically; a separate test below verifies that the parent gate is closed
@@ -40,6 +41,7 @@ async function open(page, extraOptions = {}) {
       return res;
     };
   });
+  if (activate) await frame.locator('#gesture').click();
   return frame;
 }
 
@@ -102,14 +104,16 @@ test('Custom HTML network requests are denied by default and allowed only for an
   expect(blockedRequests).toBe(1);
 });
 
-test('the parent bridge drops shortcut messages without user activation and uses the widget-scoped route', async ({ page }) => {
-  const frame = await open(page);
-  await page.evaluate(() => Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: false } }));
+test('the parent bridge requires a trusted gesture inside the widget and uses the widget-scoped route', async ({ page }) => {
+  const frame = await open(page, { activate: false });
+  // Even a transient activation elsewhere in the parent document cannot authorize a script-only frame message.
+  await page.evaluate(() => Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: true } }));
   await frame.evaluate(() => phonebox.run('seek'));
   await page.waitForTimeout(100);
   expect(await runs(page)).toEqual([]);
 
-  await page.evaluate(() => Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: true } }));
+  // A real click inside this frame is observed by the private prelude before page code runs.
+  await frame.locator('#gesture').click();
   await frame.evaluate(() => phonebox.run('seek'));
   await expect.poll(() => runs(page)).toEqual(['seek 200']);
   expect(await paths(page)).toEqual(['/agent/api/widget/html-test/h0/run/seek']);
@@ -176,14 +180,17 @@ async function openTwo(page, refuse = 0) {
   await page.addInitScript((config) => localStorage.setItem('pb-demo-config', config), JSON.stringify({
     night: { enabled: false }, rules: [], shortcuts: SHORTCUTS,
     pages: [{ id: 'html-two', title: 'Two', widgets: [
-      { id: 'h1', type: 'html', x: 0, y: 0, w: 4, h: 6, options: { html: '<p>a</p>', allowedShortcuts: ['seek', 'other'] } },
-      { id: 'h2', type: 'html', x: 4, y: 0, w: 4, h: 6, options: { html: '<p>b</p>', allowedShortcuts: ['seek', 'other'] } }] }],
+      { id: 'h1', type: 'html', x: 0, y: 0, w: 4, h: 6, options: { html: '<button id="gesture">gesture</button>', allowedShortcuts: ['seek', 'other'] } },
+      { id: 'h2', type: 'html', x: 4, y: 0, w: 4, h: 6, options: { html: '<button id="gesture">gesture</button>', allowedShortcuts: ['seek', 'other'] } }] }],
   }));
   await page.goto('/panel/');
   await page.evaluate(() => Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: true } }));
   const frames = [];
   for (const i of [0, 1]) frames.push(await (await page.locator('[data-id="html-two"] iframe.html-frame').nth(i).elementHandle()).contentFrame());
-  for (const f of frames) await expect.poll(() => f.evaluate(() => typeof window.phonebox?.run)).toBe('function');
+  for (const f of frames) {
+    await expect.poll(() => f.evaluate(() => typeof window.phonebox?.run)).toBe('function');
+    await f.locator('#gesture').click();
+  }
   await page.evaluate((refuse) => {
     const original = window.fetch; window.__runs = []; window.__refuse = refuse;
     window.fetch = async (input, init) => {
