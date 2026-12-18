@@ -32,8 +32,8 @@
 
 | ID | Severity | Finding | Evidence |
 |---|---|---|---|
-| PB-01 | High | Custom HTML receives broad state, push, weather, work/session and quota data; no equivalent CSP/network isolation for ordinary Custom HTML | android/app/src/main/assets/www/widgets/pc.js (HTML_PRELUDE, HTML_KINDS, send(), iframe srcdoc); docs/PLUGINS-DESIGN.md |
-| PB-02 | High | Custom HTML can call phonebox.run() and invoke configured shortcut IDs; no user-gesture check exists for frame-originated run requests | pc.js message handler; Program.cs /api/run/{id}; Shortcuts.cs |
+| PB-01 | High (partially mitigated in PR #2; residual risk remains) | Custom HTML previously received broad state/push/weather/work/session/quota data and had no equivalent CSP. PR #2 adds per-widget category scopes, per-key push grants, default-deny subresource CSP and exact-origin allow-lists; legacy data grants remain visible and unchanged until narrowed. Direct script-driven self-navigation remains a residual exfiltration path because browsers do not implement a general CSP navigation directive. | pc.js HTML_PRELUDE/htmlDataKinds/htmlPushData/customHtmlCsp; settings.html optVal; widgets.json; html-run-value.spec.js |
+| PB-02 | High (implemented in PR #2; CI validation pending) | Custom HTML could invoke configured shortcut IDs without a user gesture or widget-specific grant. PR #2 adds parent transient-user-activation gating and a server-side allow-list bound to the page and exact widget/Smart Stack child identity. | pc.js message handler; Program.cs /api/widget/{pageId}/{widgetId}/run/{id}; WidgetShortcutPolicy.cs; WidgetShortcutPolicyTests.cs; html-run-value.spec.js |
 | PB-03 | High | Agent tokens/passwords stored in config.json and copied to config.json.bak in plaintext; write-only UI fields are not encryption at rest | Config.cs ConfigStore.WriteLocked/KeepWriteOnly; AppPaths.cs |
 | PB-04 | High | RTSP camera URL, including userinfo credentials, is passed to FFmpeg as a process argument | CameraFeeds.cs Arguments()/FfmpegRun.Start(); PRIVACY.md |
 | PB-05 | High | Updater verifies asset against SHA256SUMS from same release but inspected updater does not verify GitHub provenance or expected Authenticode publisher | UpdateService.cs VerifiedDownloadAsync; release.yml publishes provenance |
@@ -59,9 +59,9 @@ Severity means potential impact and exposure, not evidence of exploitation.
 ## Remediation order
 
 ### Phase A — Control plane and execution safety
-1. Custom HTML data scoping: granular per-widget permissions for state, push keys, weather, work/session, quotas and audio spectrum.
-2. Custom HTML outbound network policy: default-deny for new widgets, CSP, wrapper-frame navigation protection, explicit destination allow-list. Migrate existing widgets with a visible compatibility prompt.
-3. Shortcut invocation: per-widget server-side allow-list and widget identity; reject forged/unapproved IDs. Require real user gesture for ordinary frame-originated shortcuts.
+1. Custom HTML data scoping: PR #2 implements per-widget category permissions for state, push, weather, work/session and quotas, a per-key push allow-list, and retains the existing separate audio-spectrum opt-in. New widgets default to no categories; legacy widgets retain their existing data grants and the editor shows them selected for deliberate narrowing. CI validation pending.
+2. Custom HTML outbound network policy: PR #2 adds default-deny CSP for fetch/XHR/WebSocket, external scripts/styles/images/media/frames, exact trusted-origin allow-lists and click-time blocking of untrusted links. Direct script-driven self-navigation cannot be generally blocked by browser CSP and remains a documented residual risk; do not call this complete isolation. CI validation pending.
+3. Shortcut invocation: PR #2 implements a server-side allow-list bound to the exact page/widget/Smart Stack child and requires transient user activation in the parent panel; forged widget IDs and untrusted page-load calls are denied. CI validation pending.
 4. High-risk approval: retain confirmations for destructive/high-impact activity; do not add approvals to routine minimize/maximize/restore/focus/media actions.
 5. Local listener boundary: keep loopback-only and warn/reject unsafe reverse-proxy exposure; retain paired Wi-Fi/Tailscale and separately paired browser panel.
 
@@ -80,11 +80,11 @@ Severity means potential impact and exposure, not evidence of exploitation.
 ## Acceptance tests
 
 ### Custom HTML
-- Default-deny widget gets no state/push/work/quota data.
-- Selected data categories/keys only are delivered.
-- Outbound network calls blocked unless explicitly allowed.
-- Forged messages and page-load phonebox.run() do not execute shortcuts.
-- Explicitly permitted shortcut works after user gesture.
+- A new widget with empty dataScopes gets no state/push/weather/work/quota data; legacy widgets retain their former scopes until narrowed.
+- Selected categories and only selected push keys are delivered.
+- Network subresources are blocked unless their exact origin is allow-listed; untrusted anchor clicks are blocked. Direct script-driven self-navigation remains a residual limitation.
+- Forged widget IDs and page-load/synthetic shortcut messages without transient user activation do not execute shortcuts.
+- An explicitly permitted shortcut works after user activation.
 - High-risk actions still require approval.
 - Existing HA/trusted external widget use cases continue when explicitly allowed.
 
@@ -123,7 +123,8 @@ For each integration record destination, data categories, trigger/interval, loca
 - Source-based audit of selected security-critical paths and policy sections; not a formal penetration test.
 - AV reports examined but no binaries independently detonated or reverse engineered.
 - No Windows 11 or handset runtime tests performed here.
-- No remediation has been applied and no hardened-build tests have been run.
+- PR #2 contains the first source remediations for PB-01 and PB-02, with regression tests. It is still open; the latest CI run is queued/pending, so these changes are not yet validated or merged.
+- No Windows 11 or Android handset runtime test has been run; physical-device validation remains outstanding.
 
 
 ## Upstream delta review — 19 December 2026
