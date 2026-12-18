@@ -4,7 +4,7 @@ PhoneBox has no accounts, no servers of its own, no telemetry, no analytics and 
 receives any data from you. This page lists every place the agent (on your computer) and the Android app (on your
 phone) connect to, so you can see exactly what leaves your machine and turn it off.
 
-Last updated: 2026-11-26 (PhoneBox 0.9.30).
+Last updated: 2026-12-19 (PhoneBox 0.11.7).
 
 ## What stays on your devices
 
@@ -14,12 +14,27 @@ Last updated: 2026-11-26 (PhoneBox 0.9.30).
 
 - **Settings and layouts**: `config.json` in `%APPDATA%\PhoneBox` (Windows), `~/.config/PhoneBox` (Linux) or
   `~/Library/Application Support/PhoneBox` (macOS), plus `data.json` (pushed values and notifications) next to it.
-  On macOS and Linux these files are readable only by your user (0600). The local settings API gives the keys and tokens
-  in them (the Wi-Fi and webhook keys, Home Assistant, OBS, Discord, Steam, Spotify, Plex and Immich, and IP camera
-  addresses, which usually hold the camera's password) only to the settings page in your browser; other requests get
-  the settings without them. This is not a login: a program running on
-  this computer can imitate the page (see [SECURITY.md](SECURITY.md)). Other private addresses you enter (calendars,
-  feeds, websites) and your shortcuts' commands are not left out.
+  Known integration credentials in `config.json` and `config.json.bak` are encrypted at rest with AES-256-GCM.
+  The master key is protected by Windows DPAPI (current user), the macOS Keychain, or Linux Secret Service. If Linux
+  Secret Service is unavailable, PhoneBox falls back to an owner-only key file beside the configuration; that fallback
+  does not protect against another process running as the same user or a backup that includes the key file. On macOS and
+  Linux the configuration files are restricted to your user (0600); on Windows they inherit the user-profile ACL.
+  Legacy plaintext credentials are encrypted when the agent first loads the settings. If an encrypted settings file
+  cannot be unlocked, settings writes and pairing operations fail closed rather than replacing the file.
+  The local settings API returns only whether write-only credentials are set; it does not return their values to the
+  settings page or other requests. This is not a login: a program running on this computer can imitate the page (see
+  [SECURITY.md](SECURITY.md)). Other private addresses you enter (calendars, feeds, websites) and your shortcuts'
+  commands are not left out.
+- **Inline Custom HTML widgets**: the HTML/JavaScript you supply is saved in the widget configuration and
+  delivered to your paired phone or browser panel when that widget is used. It runs in a sandboxed frame and can receive
+  only the data categories granted to that widget (PC state, pushed values, weather, work/session summaries, quotas, and,
+  separately, the optional audio spectrum; spectrum values are not audio). New widgets start with no data scopes or
+  external network origins. Legacy widgets keep their existing data grants until you narrow them. External subresource
+  requests are blocked unless you allow exact origins in the widget settings. Anchor navigation is checked against those
+  origins, but script-driven self-navigation cannot be completely prevented by all supported browser engines: treat
+  custom code that receives data as trusted with that data. A widget can request only shortcuts explicitly allowed for
+  it, and a discrete shortcut request requires a real user gesture inside that same frame. Do not paste untrusted code
+  or grant it data categories it does not need.
 - **Output selection pictures** are stored in `icons/outputs` next to `config.json` and shared only with your
   connected phone or paired browser panel when a saved widget uses them.
 - **Wallpaper and page pictures**: the wallpaper (Settings › Display) and the pictures you choose for a page's photo
