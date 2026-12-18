@@ -44,6 +44,27 @@ class AgentLinkRouteTest {
     }
 
     @Test
+    fun unreadableEncryptedPairingsAreNotOverwrittenBySelectOrForget() {
+        val context = pairedContext()
+        val prefs = context.getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE)
+        val originalSecrets = testSecrets(context)
+        val original = originalSecrets.encode(
+            JSONArray()
+                .put(AgentLink.Pc("A", "A", emptyList(), 8766, "wifi-token-A").json())
+                .put(AgentLink.Pc("B", "B", emptyList(), 8766, "wifi-token-B").json())
+                .toString(),
+        )
+        assertTrue(prefs.edit().putString("pcs", original).putString("active", "A").commit())
+
+        val wrongKey = SecretKeySpec(ByteArray(32) { (it + 41).toByte() }, "AES")
+        val link = AgentLink(context, secretPrefsOverride = SecretPrefs(prefs, SecretKeyProvider { wrongKey }))
+
+        assertFalse(link.select("A"))
+        link.forget("A")
+        assertEquals(original, prefs.getString("pcs", null))
+    }
+
+    @Test
     fun directWifiStandbyIsReevaluatedAfterSwitchingFromUsb() {
         val modes = mutableListOf<String>()
         lateinit var link: AgentLink
