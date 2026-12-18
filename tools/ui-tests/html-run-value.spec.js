@@ -134,7 +134,7 @@ test('one trusted gesture authorizes only one discrete shortcut call', async ({ 
 
 test('the private prelude removes its frame-token script before custom HTML runs', async ({ page }) => {
   const frame = await open(page, { activate: false });
-  expect(await frame.evaluate(() => Array.from(document.scripts).some(s => /\\bvar token=['"][0-9a-f]{32}['"]/.test(s.textContent)))).toBe(false);
+  expect(await frame.evaluate(() => Array.from(document.scripts).some(s => /\bvar token=['"][0-9a-f]{32}['"]/.test(s.textContent)))).toBe(false);
 });
 
 test('run(id) still sends a plain run, and run(id, value) sends the number', async ({ page }) => {
