@@ -29,15 +29,15 @@ import { FRAME_GRACE, spectrumShown, watchSpectrum } from './spectrum.js';
 export const VALUE_GAP = 300;
 export const HTML_PRELUDE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">__PB_CSP__<style>:root{color-scheme:dark}html,body{margin:0;height:100%;background:transparent;color:#eef2f6;font-family:Roboto,"Segoe UI",system-ui,sans-serif;overflow:hidden}</style>
-<script>(function(){var subs={},data={},vals=Object.create(null),last=0,post=function(m){m.frame='__PB_FRAME__';parent.postMessage(m,'*')};window.phonebox={data:data,
+<script id="phonebox-prelude">(function(){var subs={},data={},vals=Object.create(null),last=0,post=function(m){m.frame='__PB_FRAME__';parent.postMessage(m,'*')};window.phonebox={data:data,
 on:function(k,f){(subs[k]=subs[k]||[]).push(f);if(data[k]!==undefined)try{f(data[k])}catch(e){console.error(e)}},
-run:function(id,v){if(performance.now()>gestureUntil)return;id=String(id);if(v===undefined||v===null)return post({phonebox:'run',id:id});v=Number(v);if(!isFinite(v))return;
+run:function(id,v){if(performance.now()>gestureUntil)return;id=String(id);if(v===undefined||v===null){gestureUntil=0;return post({phonebox:'run',id:id})}v=Number(v);if(!isFinite(v))return;
 var now=performance.now(),q=vals[id]||(vals[id]={at:-1e9});q.v=v;q.asked=last=Math.max(performance.timeOrigin+now,last+0.001);if(q.timer)return;var wait=q.at+${VALUE_GAP}-now;
 if(wait<=0){q.at=now;return post({phonebox:'run',id:id,value:v,asked:q.asked})}
 q.timer=setTimeout(function(){q.timer=0;q.at=performance.now();post({phonebox:'run',id:id,value:q.v,asked:q.asked})},wait)},
 goto:function(p){post({phonebox:'goto',page:p})},
 attention:function(on){asking=on===true;post({phonebox:'attention',on:asking})}};var asking=false,gestureUntil=0,gestureSent=-1e9;
-var markGesture=function(e){if(!e.isTrusted)return;var now=performance.now();gestureUntil=now+10000;if(now-gestureSent>=500){gestureSent=now;post({phonebox:'gesture'})}};
+var markGesture=function(e){if(!e.isTrusted)return;var now=performance.now();gestureUntil=now+10000;if(now-gestureSent>=500){gestureSent=now;post({phonebox:'gesture',lease:10000})}};
 addEventListener('pointerdown',markGesture,{capture:true,passive:true});addEventListener('touchstart',markGesture,{capture:true,passive:true});addEventListener('keydown',markGesture,{capture:true});
 addEventListener('pointermove',function(e){if(e.buttons)markGesture(e)},{capture:true,passive:true});
 addEventListener('touchmove',function(e){if(e.touches&&e.touches.length)markGesture(e)},{capture:true,passive:true});
@@ -54,7 +54,7 @@ addEventListener('touchend',function(e){var s=sw,t=Date.now();sw=null;if(!s||e.c
 after(e,function(no){if(!no&&!s.no&&t-s.t<700&&Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy)*1.3)post({phonebox:'swipe',dir:dx<0?1:-1})})},{capture:true,passive:true});
 var navigationOrigins=__PB_ORIGINS__;addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;try{var u=new URL(a.href,location.href);if(!navigationOrigins.includes(u.origin))e.preventDefault()}catch(_){e.preventDefault()}},true);
 addEventListener('pagehide',function(){if(asking){asking=false;post({phonebox:'attention',on:false})}for(var id in vals){var q=vals[id];if(q.timer){clearTimeout(q.timer);q.timer=0;post({phonebox:'run',id:id,value:q.v,asked:q.asked})}}});
-addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});var self=document.currentScript;if(self){self.textContent='';self.remove()}})();<\/script>`;
+addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});var self=document.currentScript||document.getElementById('phonebox-prelude');if(self){self.textContent='';self.remove()}})();<\/script>`;
 export const HTML_KINDS = ['state', 'push', 'weather', 'work', 'quotas'];
 
  // A Custom HTML widget receives no data unless it asks for a category. A missing option is a legacy widget:
@@ -236,7 +236,7 @@ W.html = {
       // Only the prelude can send a valid gesture marker: its random frame token is removed from the DOM before
       // user-supplied HTML runs. A click elsewhere in the parent page is not a gesture inside this widget.
       if (m.phonebox === 'gesture' && e.source === frame.contentWindow && m.frame === token) {
-        gestureUntil = performance.now() + 10000;
+        gestureUntil = performance.now() + Math.max(0, Math.min(10000, Number(m.lease) || 0));
         return;
       }
       if (gone && !(m.phonebox === 'run' && 'value' in m)) return;
@@ -246,7 +246,7 @@ W.html = {
         && performance.now() <= gestureUntil && navigator.userActivation?.isActive !== false
         && typeof m.id === 'string' && page?.id && w?.id) {
         const endpoint = '/widget/' + encodeURIComponent(page.id) + '/' + encodeURIComponent(w.id) + '/run/' + encodeURIComponent(m.id);
-        if (!('value' in m)) { haptic(); api(endpoint, 'POST', 5000).catch(() => toast(t('panel.pcNoAnswer'), 'err')); }
+        if (!('value' in m)) { gestureUntil = -Infinity; haptic(); api(endpoint, 'POST', 5000).catch(() => toast(t('panel.pcNoAnswer'), 'err')); }
         else if (typeof m.value === 'number' && Number.isFinite(m.value)) runValue(m.id, m.value, m.asked, endpoint);
       }
       if (m.phonebox === 'goto') gotoPageRef(m.page);
