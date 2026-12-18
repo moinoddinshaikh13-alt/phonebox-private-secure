@@ -119,6 +119,12 @@ test('the parent bridge requires a trusted gesture inside the widget and uses th
   expect(await paths(page)).toEqual(['/agent/api/widget/html-test/h0/run/seek']);
 });
 
+test('the private prelude removes its frame-token script before custom HTML runs', async ({ page }) => {
+  const frame = await open(page, { activate: false });
+  expect(await frame.evaluate(() => document.getElementById('phonebox-prelude'))).toBeNull();
+  expect(await frame.evaluate(() => Array.from(document.scripts).some(s => s.textContent.includes('__PB_FRAME__')))).toBe(false);
+});
+
 test('run(id) still sends a plain run, and run(id, value) sends the number', async ({ page }) => {
   const frame = await open(page);
   await frame.evaluate(() => phonebox.run('seek'));
