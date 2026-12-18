@@ -51,6 +51,24 @@ test('Custom HTML receives only the selected PC data categories', async ({ page 
   await expect.poll(() => stateFrame.evaluate(() => Object.keys(phonebox.data))).toEqual(['state']);
 });
 
+test('the settings editor keeps legacy data grants visible and new widgets start with none', async ({ page }) => {
+  await page.addInitScript((config) => localStorage.setItem('pb-demo-config', config), JSON.stringify({
+    display: { language: 'en' }, shortcuts: [], rules: [],
+    pages: [{ id: 'scope-test', title: 'Scopes', enabled: true, widgets: [
+      { id: 'legacy', type: 'html', x: 0, y: 0, w: 6, h: 4, options: { html: '<p>legacy</p>' } },
+      { id: 'new', type: 'html', x: 6, y: 0, w: 6, h: 4, options: { html: '<p>new</p>', dataScopes: [] } },
+    ] }],
+  }));
+  await page.goto('/settings/#pages');
+  await expect(page.locator('#palette .pal').first()).toBeVisible();
+  const grants = page.locator('#inspector [data-multi-option="dataScopes"] input');
+  await page.locator('#canvas .wb[data-i="0"]').click();
+  await expect(grants).toHaveCount(5);
+  await expect(grants.filter({ has: page.locator(':checked') })).toHaveCount(5);
+  await page.locator('#canvas .wb[data-i="1"]').click();
+  await expect(page.locator('#inspector [data-multi-option="dataScopes"] input:checked')).toHaveCount(0);
+});
+
 test('Custom HTML network requests are denied by default and allowed only for an exact trusted origin', async ({ page }) => {
   let blockedRequests = 0;
   await page.route('https://api.example.test/**', async (route) => {
