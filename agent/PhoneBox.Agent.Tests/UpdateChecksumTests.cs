@@ -207,7 +207,8 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
     {
         using var doc = JsonDocument.Parse("""
             { "tag_name": "v1.0.0", "html_url": "https://example.invalid", "assets": [
-              { "name": "PhoneBox-1.0.0.apk", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.apk" } ] }
+              { "name": "PhoneBox-1.0.0.apk", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.apk" },
+              { "name": "PhoneBox-1.0.0.intoto.jsonl", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.intoto.jsonl" } ] }
             """);
         var r = UpdateService.SelectAssets(doc.RootElement, "win-x64");
         Assert.Null(r.Sums);
