@@ -14,9 +14,11 @@ public sealed class WidgetShortcutPolicyTests
     [Fact]
     public void TopLevelHtmlMustExplicitlyAllowTheShortcut()
     {
-        var config = Load("""{"id":"p","enabled":true,"widgets":[
-            {"id":"html1","type":"html","options":{"allowedShortcuts":["safe"]}},
-            {"id":"html2","type":"html","options":{"allowedShortcuts":[]}}]}""");
+        var config = Load("""
+            {"id":"p","enabled":true,"widgets":[
+                {"id":"html1","type":"html","options":{"allowedShortcuts":["safe"]}},
+                {"id":"html2","type":"html","options":{"allowedShortcuts":[]}}]}
+            """);
         Assert.True(WidgetShortcutPolicy.Allows(config, "p", "html1", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "html2", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "html1", "other"));
@@ -34,11 +36,13 @@ public sealed class WidgetShortcutPolicyTests
     [Fact]
     public void DisabledPageAndDisabledStackChildAreDenied()
     {
-        var config = Load("""{"id":"p","enabled":false,"widgets":[
-            {"id":"html1","type":"html","options":{"allowedShortcuts":["safe"]}},
-            {"id":"stack1","type":"stack","options":{"widgets":[
-                {"id":"child1","type":"html","enabled":false,"options":{"allowedShortcuts":["safe"]}}
-            ]}}]}""");
+        var config = Load("""
+            {"id":"p","enabled":false,"widgets":[
+                {"id":"html1","type":"html","options":{"allowedShortcuts":["safe"]}},
+                {"id":"stack1","type":"stack","options":{"widgets":[
+                    {"id":"child1","type":"html","enabled":false,"options":{"allowedShortcuts":["safe"]}}
+                ]}}]}
+            """);
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "html1", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1:child1", "safe"));
     }
@@ -46,11 +50,13 @@ public sealed class WidgetShortcutPolicyTests
     [Fact]
     public void SmartStackChildUsesItsOwnAllowList()
     {
-        var config = Load("""{"id":"p","enabled":true,"widgets":[
-            {"id":"stack1","type":"stack","options":{"widgets":[
-                {"id":"child1","type":"html","enabled":true,"options":{"allowedShortcuts":["safe"]}},
-                {"id":"child2","type":"html","enabled":true,"options":{"allowedShortcuts":[]}}
-            ]}}]}""");
+        var config = Load("""
+            {"id":"p","enabled":true,"widgets":[
+                {"id":"stack1","type":"stack","options":{"widgets":[
+                    {"id":"child1","type":"html","enabled":true,"options":{"allowedShortcuts":["safe"]}},
+                    {"id":"child2","type":"html","enabled":true,"options":{"allowedShortcuts":[]}}
+                ]}}]}
+            """);
         Assert.True(WidgetShortcutPolicy.Allows(config, "p", "stack1:child1", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1:child2", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1", "safe"));
@@ -59,8 +65,10 @@ public sealed class WidgetShortcutPolicyTests
     [Fact]
     public void PermissionCannotNameAnUnconfiguredShortcut()
     {
-        var config = Load("""{"id":"p","enabled":true,"widgets":[
-            {"id":"html1","type":"html","options":{"allowedShortcuts":["ghost"]}}]}""");
+        var config = Load("""
+            {"id":"p","enabled":true,"widgets":[
+                {"id":"html1","type":"html","options":{"allowedShortcuts":["ghost"]}}]}
+            """);
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "html1", "ghost"));
     }
 
