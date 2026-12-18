@@ -43,6 +43,14 @@ async function open(page, extraOptions = {}) {
   return frame;
 }
 
+test('Custom HTML receives only the selected PC data categories', async ({ page }) => {
+  const emptyFrame = await open(page, { dataScopes: [] });
+  await expect.poll(() => emptyFrame.evaluate(() => Object.keys(phonebox.data))).toEqual([]);
+
+  const stateFrame = await open(page, { dataScopes: ['state'] });
+  await expect.poll(() => stateFrame.evaluate(() => Object.keys(phonebox.data))).toEqual(['state']);
+});
+
 test('Custom HTML network requests are denied by default and allowed only for an exact trusted origin', async ({ page }) => {
   let blockedRequests = 0;
   await page.route('https://api.example.test/**', async (route) => {
