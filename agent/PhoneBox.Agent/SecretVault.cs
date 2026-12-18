@@ -7,7 +7,7 @@ namespace PhoneBox.Agent;
 
 /// <summary>
 /// Protects credentials embedded in config.json. The JSON shape and in-memory AgentConfig stay unchanged; only persisted
-/// secret string values become authenticated ciphertext. Associated data binds each value to its field and array slot.
+/// secret string values become authenticated ciphertext. Associated data binds each value to its field type without depending on collection order.
 /// </summary>
 internal sealed class SecretVault
 {
