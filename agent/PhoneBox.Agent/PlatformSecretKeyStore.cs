@@ -137,11 +137,13 @@ internal static class PlatformSecretKeyStore
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("secret-tool")
+            using var process = Process.Start(new ProcessStartInfo("secret-tool", "--version")
             {
                 UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
             });
-            return p is not null;
+            if (process is null) return false;
+            if (!process.WaitForExit(1000)) { try { process.Kill(entireProcessTree: true); } catch { } }
+            return true;
         }
         catch (Win32Exception) { return false; }
     }
@@ -160,14 +162,15 @@ internal static class PlatformSecretKeyStore
             process.StandardInput.Write(stdin);
             process.StandardInput.Close();
         }
-        var output = process.StandardOutput.ReadToEnd();
-        _ = process.StandardError.ReadToEnd(); // diagnostics may name the desktop keyring; never log them
+        var output = process.StandardOutput.ReadToEndAsync();
+        var errors = process.StandardError.ReadToEndAsync(); // diagnostics may name the desktop keyring; never log them
         if (!process.WaitForExit(5000))
         {
             try { process.Kill(entireProcessTree: true); } catch { }
             throw new TimeoutException("Secret Service did not respond.");
         }
-        return (process.ExitCode, output.Trim());
+        _ = errors.GetAwaiter().GetResult();
+        return (process.ExitCode, output.GetAwaiter().GetResult().Trim());
     }
 
     private static bool TryDecodeKey(string text, out byte[] key)
