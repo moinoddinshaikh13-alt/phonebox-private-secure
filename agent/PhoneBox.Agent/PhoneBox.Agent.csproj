@@ -54,7 +54,7 @@
     <PackageReference Include="MQTTnet" Version="[5.2.0.1603]" />
     <PackageReference Include="MailKitLite" Version="[4.18.1]" />
     <!-- Sigstore verifies GitHub Actions provenance using the public-good TUF trust root; pin the verifier exactly. -->
-    <PackageReference Include="Sigstore" Version="[1.2.0]" />
+    <PackageReference Include="Sigstore" Version="[1.1.1]" />
   </ItemGroup>
 
   <ItemGroup>
