@@ -39,7 +39,7 @@ import javax.net.ssl.X509TrustManager
 class AgentLink internal constructor(
     private val context: Context,
     private val onConnectedRouteChanged: () -> Unit = {},
-    secretKeyProvider: SecretKeyProvider? = null,
+    secretPrefsOverride: SecretPrefs? = null,
 ) {
 
     /** [transportUnknown]: the request may or may not have reached the computer (a POST whose write or answer was cut). */
@@ -70,7 +70,7 @@ class AgentLink internal constructor(
     }
 
     private val prefs = context.getSharedPreferences(PAIRING_PREFS, Context.MODE_PRIVATE)
-    private val secretPrefs = SecretPrefs(prefs, secretKeyProvider ?: AndroidKeyStoreSecretKeyProvider(context, prefs, PAIRING_PREFS))
+    private val secretPrefs = secretPrefsOverride ?: SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PAIRING_PREFS))
 
     /**
      * A computer this phone is paired with; the certificate fingerprint is its id. [macs] are the MAC addresses of its
