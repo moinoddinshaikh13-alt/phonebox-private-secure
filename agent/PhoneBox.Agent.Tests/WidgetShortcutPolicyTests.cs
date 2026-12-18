@@ -40,7 +40,7 @@ public sealed class WidgetShortcutPolicyTests
                 {"id":"child1","type":"html","enabled":false,"options":{"allowedShortcuts":["safe"]}}
             ]}}]}""");
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "html1", "safe"));
-        Assert.False(WidgetShortcutPolicy.Allows(config, "p", "child1", "safe"));
+        Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1:child1", "safe"));
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class WidgetShortcutPolicyTests
                 {"id":"child2","type":"html","enabled":true,"options":{"allowedShortcuts":[]}}
             ]}}]}""");
         Assert.True(WidgetShortcutPolicy.Allows(config, "p", "child1", "safe"));
-        Assert.False(WidgetShortcutPolicy.Allows(config, "p", "child2", "safe"));
+        Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1:child2", "safe"));
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "stack1", "safe"));
     }
 
