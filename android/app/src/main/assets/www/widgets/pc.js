@@ -6,9 +6,10 @@ import { FRAME_GRACE, spectrumShown, watchSpectrum } from './spectrum.js';
 
 // ---------------------------------------------------------------- phone & PC
 // Your own HTML / CSS / JavaScript in a sandboxed iframe (no access to the panel, the agent or the phone). It gets
-// the panel's data through window.phonebox: phonebox.on('state' | 'push' | 'weather' | 'work' | 'quotas', fn), plus
+// only the PC data categories selected in dataScopes (legacy widgets without that option keep the old subscriptions)
+// through window.phonebox: phonebox.on('state' | 'push' | 'weather' | 'work' | 'quotas', fn), plus
 // phonebox.on('spectrum', fn) when the widget's "Receive the audio spectrum" option is on (at about 15 fps, only while
-// on screen), phonebox.data, and may ask for phonebox.run(shortcutId), phonebox.run(shortcutId, number) (for a key whose settings
+// on screen), phonebox.data, and may ask for phonebox.run(shortcutId), phonebox.run(shortcutId, number) (only for a shortcut listed in this widget's allowedShortcuts option, and only during a real user gesture; for a key whose settings
 // give a value range, #677) or phonebox.goto(page). A touch inside the frame tells the panel, at most once a second, so
 // the idle return counts it (#1015); the panel's own touch listeners never see it. For the same reason a sideways swipe
 // inside the frame never reaches the pager, so the prelude tells the panel of a quick one, which turns the page as a
@@ -27,15 +28,19 @@ import { FRAME_GRACE, spectrumShown, watchSpectrum } from './spectrum.js';
 // widget goes away (the layout is rebuilt on a turn of the phone) is sent as the frame unloads.
 export const VALUE_GAP = 300;
 export const HTML_PRELUDE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><style>:root{color-scheme:dark}html,body{margin:0;height:100%;background:transparent;color:#eef2f6;font-family:Roboto,"Segoe UI",system-ui,sans-serif;overflow:hidden}</style>
-<script>(function(){var subs={},data={},vals=Object.create(null),last=0,post=function(m){m.frame='__PB_FRAME__';parent.postMessage(m,'*')};window.phonebox={data:data,
+<meta name="color-scheme" content="dark">__PB_CSP__<style>:root{color-scheme:dark}html,body{margin:0;height:100%;background:transparent;color:#eef2f6;font-family:Roboto,"Segoe UI",system-ui,sans-serif;overflow:hidden}</style>
+<script>(function(){var token='__PB_FRAME__',parentPost=parent.postMessage.bind(parent),trustedDescriptor=Object.getOwnPropertyDescriptor(Event.prototype,'isTrusted'),isTrustedEvent=trustedDescriptor&&trustedDescriptor.get?Function.prototype.call.bind(trustedDescriptor.get):function(){return false},subs={},data={},vals=Object.create(null),last=0,post=function(m){m.frame=token;parentPost(m,'*')};window.phonebox={data:data,
 on:function(k,f){(subs[k]=subs[k]||[]).push(f);if(data[k]!==undefined)try{f(data[k])}catch(e){console.error(e)}},
-run:function(id,v){id=String(id);if(v===undefined||v===null)return post({phonebox:'run',id:id});v=Number(v);if(!isFinite(v))return;
+run:function(id,v){if(performance.now()>gestureUntil)return;id=String(id);if(v===undefined||v===null){gestureUntil=0;return post({phonebox:'run',id:id})}v=Number(v);if(!isFinite(v))return;
 var now=performance.now(),q=vals[id]||(vals[id]={at:-1e9});q.v=v;q.asked=last=Math.max(performance.timeOrigin+now,last+0.001);if(q.timer)return;var wait=q.at+${VALUE_GAP}-now;
 if(wait<=0){q.at=now;return post({phonebox:'run',id:id,value:v,asked:q.asked})}
 q.timer=setTimeout(function(){q.timer=0;q.at=performance.now();post({phonebox:'run',id:id,value:q.v,asked:q.asked})},wait)},
-goto:function(p){parent.postMessage({phonebox:'goto',page:p},'*')},
-attention:function(on){asking=on===true;post({phonebox:'attention',on:asking})}};var asking=false;
+goto:function(p){post({phonebox:'goto',page:p})},
+attention:function(on){asking=on===true;post({phonebox:'attention',on:asking})}};var asking=false,gestureUntil=0,gestureSent=-1e9;
+var markGesture=function(e){if(!isTrustedEvent(e))return;var now=performance.now();gestureUntil=now+2000;if(now-gestureSent>=500){gestureSent=now;post({phonebox:'gesture',lease:2000})}};
+addEventListener('pointerdown',markGesture,{capture:true,passive:true});addEventListener('touchstart',markGesture,{capture:true,passive:true});addEventListener('keydown',markGesture,{capture:true});
+addEventListener('pointermove',function(e){if(e.buttons)markGesture(e)},{capture:true,passive:true});
+addEventListener('touchmove',function(e){if(e.touches&&e.touches.length)markGesture(e)},{capture:true,passive:true});
 var touched=-1e9,touch=function(){var now=performance.now();if(now-touched<1000)return;touched=now;post({phonebox:'touch'})};
 addEventListener('pointerdown',touch,{capture:true,passive:true});addEventListener('touchstart',touch,{capture:true,passive:true});
 var sw=null,keeps=function(n){for(;n&&n.nodeType===1;n=n.parentElement){if(n.matches('input,textarea,select,[contenteditable]'))return true;var cs=getComputedStyle(n),ta=cs.touchAction;
@@ -47,9 +52,72 @@ addEventListener('touchmove',function(e){var s=sw;if(e.touches.length!==1)sw=nul
 addEventListener('touchcancel',function(){sw=null},{capture:true,passive:true});
 addEventListener('touchend',function(e){var s=sw,t=Date.now();sw=null;if(!s||e.changedTouches.length!==1)return;var dx=e.changedTouches[0].screenX-s.x,dy=e.changedTouches[0].screenY-s.y;
 after(e,function(no){if(!no&&!s.no&&t-s.t<700&&Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy)*1.3)post({phonebox:'swipe',dir:dx<0?1:-1})})},{capture:true,passive:true});
+var navigationOrigins=__PB_ORIGINS__;addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;try{var u=new URL(a.href,location.href);if(!navigationOrigins.includes(u.origin))e.preventDefault()}catch(_){e.preventDefault()}},true);
 addEventListener('pagehide',function(){if(asking){asking=false;post({phonebox:'attention',on:false})}for(var id in vals){var q=vals[id];if(q.timer){clearTimeout(q.timer);q.timer=0;post({phonebox:'run',id:id,value:q.v,asked:q.asked})}}});
-addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});})();<\/script>`;
+addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});var self=document.currentScript||document.scripts[0];if(self){self.textContent='';self.remove()}})();<\/script>`;
 export const HTML_KINDS = ['state', 'push', 'weather', 'work', 'quotas'];
+
+ // A Custom HTML widget receives no data unless it asks for a category. A missing option is a legacy widget:
+ // preserve its former subscriptions so existing dashboards keep working, while the editor shows those grants
+ // selected and lets the owner narrow them. New widgets get the catalog's empty default.
+function htmlDataKinds(options) {
+  if (options?.dataScopes === undefined) return [...HTML_KINDS];
+  if (!Array.isArray(options.dataScopes)) return [];
+  return HTML_KINDS.filter((kind) => options.dataScopes.includes(kind));
+}
+
+// Network requests from Custom HTML are blocked by default. A widget may name exact trusted origins; no path,
+// credentials, wildcard or implicit HTTP upgrade is accepted. CSP policies can only be tightened by the page.
+function htmlNetworkOrigins(values) {
+  if (!Array.isArray(values)) return [];
+  const origins = new Set();
+  for (const value of values.slice(0, 20)) {
+    if (typeof value !== 'string' || value.length > 300) continue;
+    try {
+      const url = new URL(value.trim());
+      if (!['https:', 'http:', 'wss:', 'ws:'].includes(url.protocol)
+        || url.username || url.password || url.hostname.includes('*') || url.pathname !== '/' || url.search || url.hash || url.origin === 'null') continue;
+      origins.add(url.origin);
+    } catch (_) {}
+  }
+  return [...origins];
+}
+
+function htmlPushData(options) {
+  const source = D.push && typeof D.push === 'object' ? D.push : {};
+  const keys = options?.pushKeys === undefined
+    ? (options?.dataScopes === undefined ? ['*'] : [])
+    : (Array.isArray(options.pushKeys) ? options.pushKeys : []);
+  if (keys.includes('*')) return source;
+  const selected = new Set(keys.filter((key) => typeof key === 'string' && key.length <= 120));
+  const scoped = {};
+  for (const key of selected) {
+    if (Object.prototype.hasOwnProperty.call(source, key))
+      Object.defineProperty(scoped, key, { value: source[key], enumerable: true, writable: true, configurable: true });
+  }
+  return scoped;
+}
+
+function customHtmlCsp(origins) {
+  const remote = origins.length ? ' ' + origins.join(' ') : '';
+  const connect = origins.length ? origins.join(' ') : "'none'";
+  const frames = origins.length ? origins.join(' ') : "'none'";
+  const policy = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "script-src 'unsafe-inline'" + remote,
+    "style-src 'unsafe-inline'" + remote,
+    "img-src data: blob:" + remote,
+    "font-src data: blob:" + remote,
+    "connect-src " + connect,
+    "media-src data: blob:" + remote,
+    "frame-src " + frames,
+    "form-action 'none'",
+    "worker-src 'none'",
+  ].join('; ');
+  return '<meta http-equiv="Content-Security-Policy" content="' + policy + '">';
+}
 // About 15 frames a second (~66.7 ms on the 30 fps live stream, with a few ms for timer jitter) so custom pages do not
 // get flooded at 30 fps while staying smooth.
 export const HTML_SPECTRUM_GAP = 62;
@@ -93,30 +161,30 @@ function webFrame(box, url) {
 // that window has passed, unless a newer value came meanwhile; refused again, the panel says so instead of dropping it
 // unseen. A widget that goes away leaves its last value to finish.
 const valueRuns = new Map(); // shortcut id -> { asked, sent, busy, timer, next }
-function runValue(id, value, asked) {
+function runValue(id, value, asked, endpoint) {
   let st = valueRuns.get(id);
   if (!st) valueRuns.set(id, st = { asked: -Infinity, sent: -Infinity, busy: false, timer: 0, next: null });
   // a tie (two widgets in the same clock tick) goes to the value already taken
   if (Number.isFinite(asked)) { if (asked <= st.asked) return; st.asked = asked; }
-  st.next = { value };
+  st.next = { value, endpoint };
   pumpValue(id, st);
 }
 function pumpValue(id, st) {
   if (st.busy || st.timer || !st.next) return;
   const wait = st.sent + VALUE_GAP - performance.now();
   if (wait > 0) { st.timer = setTimeout(() => { st.timer = 0; pumpValue(id, st); }, wait); return; }
-  const { value, retry = false } = st.next;
+  const { value, endpoint, retry = false } = st.next;
   st.next = null;
   if (!retry && performance.now() - st.sent > 1000) haptic(); // once when a drag starts
   const sentAt = st.sent = performance.now();
   st.busy = true;
   // the page's arithmetic can leave 0.30000000000000004: twelve decimals are kept, as the agent takes
-  api('/run/' + encodeURIComponent(id) + '?value=' + encodeURIComponent(String(+value.toFixed(12))), 'POST', 5000)
+  api(endpoint + '?value=' + encodeURIComponent(String(+value.toFixed(12))), 'POST', 5000)
     .then(() => null, (err) => err?.status ?? 0)
     .then((status) => {
       st.busy = false;
       if (st.next) { pumpValue(id, st); return; }
-      if (status === 429 && !retry) setTimeout(() => { if (st.sent === sentAt && !st.busy && !st.next) { st.next = { value, retry: true }; pumpValue(id, st); } }, 1000);
+      if (status === 429 && !retry) setTimeout(() => { if (st.sent === sentAt && !st.busy && !st.next) { st.next = { value, endpoint, retry: true }; pumpValue(id, st); } }, 1000);
       else if (status === 400 || status === 429) toast(t('panel.valueRefused'), 'err');
       else if (status !== null) toast(t('panel.pcNoAnswer'), 'err');
     });
@@ -124,26 +192,29 @@ function pumpValue(id, st) {
 
 W.html = {
   needs: HTML_KINDS,
-  create(box, { o, page, attention }) {
+  create(box, { o, page, w, attention }) {
     if (o.transparent) box.classList.add('bare-html');
     const url = httpUrl(o.url);
     if (url) {
       webFrame(box, url);
       return { needs: [], update() {}, destroy() {} };
     }
+    const dataKinds = htmlDataKinds(o);
+    const networkOrigins = htmlNetworkOrigins(o.allowedNetworkHosts);
+    const csp = customHtmlCsp(networkOrigins);
     const frame = h('iframe', 'html-frame');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     // a token of this frame's own in its prelude: its messages are known by it even once the iframe is gone (a removed
     // frame has no contentWindow left to compare), and no other widget's page can read it
     const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-    frame.srcdoc = HTML_PRELUDE.replace('__PB_FRAME__', token) + (o.html || '');
+    frame.srcdoc = HTML_PRELUDE.replace('__PB_FRAME__', token).replace('__PB_CSP__', csp).replace('__PB_ORIGINS__', JSON.stringify(networkOrigins)) + (o.html || '');
     box.append(frame);
     const wantsSpectrum = o.spectrum === true;
     // Share Spectrum bars' capture keep-alive and visibility check so a Custom HTML widget counts only while on screen.
     const unwatchSpectrum = wantsSpectrum ? watchSpectrum(box, page) : null;
     let loaded = false, lastSpecSent = -Infinity, lastSpecAt = null;
-    const send = (kind) => { if (D[kind] != null) try { frame.contentWindow?.postMessage({ phonebox: 'data', kind, value: D[kind] }, '*'); } catch (_) {} };
+    const send = (kind) => { const value = kind === 'push' ? htmlPushData(o) : D[kind]; if ((dataKinds.includes(kind) || (kind === 'spectrum' && wantsSpectrum)) && value != null) try { frame.contentWindow?.postMessage({ phonebox: 'data', kind, value }, '*'); } catch (_) {} };
     const sendSpectrum = () => {
       if (!wantsSpectrum || !loaded || !D.spectrum || !spectrumShown(box, page)) return;
       if (D.spectrumAt == null || Date.now() - D.spectrumAt > FRAME_GRACE || D.spectrumAt === lastSpecAt) return;
@@ -155,17 +226,28 @@ W.html = {
     };
     frame.addEventListener('load', () => {
       loaded = true;
-      HTML_KINDS.forEach(send);
+      dataKinds.forEach(send);
       sendSpectrum();
     });
-    let gone = false;
+    let gone = false, gestureUntil = -Infinity;
     const onMsg = (e) => {
       if (!e.data || (e.source !== frame.contentWindow && e.data.frame !== token)) return;
       const m = e.data;
+      // Only the prelude can send a valid gesture marker: its random frame token is removed from the DOM before
+      // user-supplied HTML runs. A click elsewhere in the parent page is not a gesture inside this widget.
+      if (m.phonebox === 'gesture' && e.source === frame.contentWindow && m.frame === token) {
+        gestureUntil = performance.now() + Math.max(0, Math.min(2000, Number(m.lease) || 0));
+        return;
+      }
       if (gone && !(m.phonebox === 'run' && 'value' in m)) return;
-      if (m.phonebox === 'run' && (cfg.shortcuts || []).some((s) => s.id === m.id)) {
-        if (!('value' in m)) { haptic(); api('/run/' + encodeURIComponent(m.id), 'POST', 5000).catch(() => toast(t('panel.pcNoAnswer'), 'err')); }
-        else if (typeof m.value === 'number' && Number.isFinite(m.value)) runValue(m.id, m.value, m.asked);
+      // The prelude also checks event.isTrusted locally. Keep a parent-side lease and, where supported, require the
+      // browser's transient activation as a second check. The agent independently enforces this widget's allow-list.
+      if (m.phonebox === 'run' && e.source === frame.contentWindow && m.frame === token
+        && performance.now() <= gestureUntil && navigator.userActivation?.isActive !== false
+        && typeof m.id === 'string' && page?.id && w?.id) {
+        const endpoint = '/widget/' + encodeURIComponent(page.id) + '/' + encodeURIComponent(w.id) + '/run/' + encodeURIComponent(m.id);
+        if (!('value' in m)) { gestureUntil = -Infinity; haptic(); api(endpoint, 'POST', 5000).catch(() => toast(t('panel.pcNoAnswer'), 'err')); }
+        else if (typeof m.value === 'number' && Number.isFinite(m.value)) runValue(m.id, m.value, m.asked, endpoint);
       }
       if (m.phonebox === 'goto') gotoPageRef(m.page);
       // in a Smart Stack: show this card while its page asks (#1491); anywhere else the call does nothing
@@ -178,10 +260,10 @@ W.html = {
     };
     window.addEventListener('message', onMsg);
     return {
-      needs: wantsSpectrum ? [...HTML_KINDS, 'spectrum'] : HTML_KINDS,
+      needs: wantsSpectrum ? [...dataKinds, 'spectrum'] : dataKinds,
       update(kind) {
         if (kind === 'spectrum') sendSpectrum();
-        else if (HTML_KINDS.includes(kind)) send(kind);
+        else if (dataKinds.includes(kind)) send(kind);
       },
       // a moment more for the value a removed frame sends as it unloads
       destroy() { gone = true; unwatchSpectrum?.(); setTimeout(() => window.removeEventListener('message', onMsg), 1000); },
