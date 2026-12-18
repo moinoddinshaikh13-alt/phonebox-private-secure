@@ -44,7 +44,7 @@ class SecretPrefsTest {
     fun valuesUseFreshGcmNoncesAndCanBeReadByANewInstance() {
         val backing = prefs()
         val encrypted = secrets(backing)
-        val first = encrypted.encode("same secret")
+        val first = encrypted.encode("token", "same secret")
         val second = encrypted.encode("same secret")
 
         assertNotEquals(first, second)
