@@ -27,7 +27,7 @@ import { FRAME_GRACE, spectrumShown, watchSpectrum } from './spectrum.js';
 // widget goes away (the layout is rebuilt on a turn of the phone) is sent as the frame unloads.
 export const VALUE_GAP = 300;
 export const HTML_PRELUDE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><style>:root{color-scheme:dark}html,body{margin:0;height:100%;background:transparent;color:#eef2f6;font-family:Roboto,"Segoe UI",system-ui,sans-serif;overflow:hidden}</style>
+<meta name="color-scheme" content="dark">__PB_CSP__<style>:root{color-scheme:dark}html,body{margin:0;height:100%;background:transparent;color:#eef2f6;font-family:Roboto,"Segoe UI",system-ui,sans-serif;overflow:hidden}</style>
 <script>(function(){var subs={},data={},vals=Object.create(null),last=0,post=function(m){m.frame='__PB_FRAME__';parent.postMessage(m,'*')};window.phonebox={data:data,
 on:function(k,f){(subs[k]=subs[k]||[]).push(f);if(data[k]!==undefined)try{f(data[k])}catch(e){console.error(e)}},
 run:function(id,v){id=String(id);if(v===undefined||v===null)return post({phonebox:'run',id:id});v=Number(v);if(!isFinite(v))return;
@@ -50,6 +50,54 @@ after(e,function(no){if(!no&&!s.no&&t-s.t<700&&Math.abs(dx)>=40&&Math.abs(dx)>Ma
 addEventListener('pagehide',function(){if(asking){asking=false;post({phonebox:'attention',on:false})}for(var id in vals){var q=vals[id];if(q.timer){clearTimeout(q.timer);q.timer=0;post({phonebox:'run',id:id,value:q.v,asked:q.asked})}}});
 addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});})();<\/script>`;
 export const HTML_KINDS = ['state', 'push', 'weather', 'work', 'quotas'];
+
+ // A Custom HTML widget receives no data unless it asks for a category. A missing option is a legacy widget:
+ // preserve its former subscriptions so existing dashboards keep working, while the editor shows those grants
+ // selected and lets the owner narrow them. New widgets get the catalog's empty default.
+function htmlDataKinds(options) {
+  if (options?.dataScopes === undefined) return [...HTML_KINDS];
+  if (!Array.isArray(options.dataScopes)) return [];
+  return HTML_KINDS.filter((kind) => options.dataScopes.includes(kind));
+}
+
+// Network requests from Custom HTML are blocked by default. A widget may name exact trusted origins; no path,
+// credentials, wildcard or implicit HTTP upgrade is accepted. CSP policies can only be tightened by the page.
+function htmlNetworkOrigins(values) {
+  if (!Array.isArray(values)) return [];
+  const origins = new Set();
+  for (const value of values.slice(0, 20)) {
+    if (typeof value !== 'string' || value.length > 300) continue;
+    try {
+      const url = new URL(value.trim());
+      if (!['https:', 'http:', 'wss:', 'ws:'].includes(url.protocol)
+        || url.username || url.password || url.pathname !== '/' || url.search || url.hash || url.origin === 'null') continue;
+      origins.add(url.origin);
+    } catch (_) {}
+  }
+  return [...origins];
+}
+
+function customHtmlCsp(origins) {
+  const remote = origins.length ? ' ' + origins.join(' ') : '';
+  const connect = origins.length ? origins.join(' ') : "'none'";
+  const frames = origins.length ? origins.join(' ') : "'none'";
+  const policy = [
+    "default-src 'none'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "script-src 'unsafe-inline'" + remote,
+    "style-src 'unsafe-inline'" + remote,
+    "img-src data: blob:" + remote,
+    "font-src data: blob:" + remote,
+    "connect-src " + connect,
+    "media-src data: blob:" + remote,
+    "frame-src " + frames,
+    "form-action 'none'",
+    "worker-src 'none'",
+    "navigate-to 'none'",
+  ].join('; ');
+  return '<meta http-equiv="Content-Security-Policy" content="' + policy + '">';
+}
 // About 15 frames a second (~66.7 ms on the 30 fps live stream, with a few ms for timer jitter) so custom pages do not
 // get flooded at 30 fps while staying smooth.
 export const HTML_SPECTRUM_GAP = 62;
@@ -131,19 +179,22 @@ W.html = {
       webFrame(box, url);
       return { needs: [], update() {}, destroy() {} };
     }
+    const dataKinds = htmlDataKinds(o);
+    const networkOrigins = htmlNetworkOrigins(o.allowedNetworkHosts);
+    const csp = customHtmlCsp(networkOrigins);
     const frame = h('iframe', 'html-frame');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     // a token of this frame's own in its prelude: its messages are known by it even once the iframe is gone (a removed
     // frame has no contentWindow left to compare), and no other widget's page can read it
     const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-    frame.srcdoc = HTML_PRELUDE.replace('__PB_FRAME__', token) + (o.html || '');
+    frame.srcdoc = HTML_PRELUDE.replace('__PB_FRAME__', token).replace('__PB_CSP__', csp) + (o.html || '');
     box.append(frame);
     const wantsSpectrum = o.spectrum === true;
     // Share Spectrum bars' capture keep-alive and visibility check so a Custom HTML widget counts only while on screen.
     const unwatchSpectrum = wantsSpectrum ? watchSpectrum(box, page) : null;
     let loaded = false, lastSpecSent = -Infinity, lastSpecAt = null;
-    const send = (kind) => { if (D[kind] != null) try { frame.contentWindow?.postMessage({ phonebox: 'data', kind, value: D[kind] }, '*'); } catch (_) {} };
+    const send = (kind) => { if ((dataKinds.includes(kind) || (kind === 'spectrum' && wantsSpectrum)) && D[kind] != null) try { frame.contentWindow?.postMessage({ phonebox: 'data', kind, value: D[kind] }, '*'); } catch (_) {} };
     const sendSpectrum = () => {
       if (!wantsSpectrum || !loaded || !D.spectrum || !spectrumShown(box, page)) return;
       if (D.spectrumAt == null || Date.now() - D.spectrumAt > FRAME_GRACE || D.spectrumAt === lastSpecAt) return;
@@ -155,7 +206,7 @@ W.html = {
     };
     frame.addEventListener('load', () => {
       loaded = true;
-      HTML_KINDS.forEach(send);
+      dataKinds.forEach(send);
       sendSpectrum();
     });
     let gone = false;
@@ -183,10 +234,10 @@ W.html = {
     };
     window.addEventListener('message', onMsg);
     return {
-      needs: wantsSpectrum ? [...HTML_KINDS, 'spectrum'] : HTML_KINDS,
+      needs: wantsSpectrum ? [...dataKinds, 'spectrum'] : dataKinds,
       update(kind) {
         if (kind === 'spectrum') sendSpectrum();
-        else if (HTML_KINDS.includes(kind)) send(kind);
+        else if (dataKinds.includes(kind)) send(kind);
       },
       // a moment more for the value a removed frame sends as it unloads
       destroy() { gone = true; unwatchSpectrum?.(); setTimeout(() => window.removeEventListener('message', onMsg), 1000); },
