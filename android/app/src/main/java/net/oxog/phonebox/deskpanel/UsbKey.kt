@@ -28,7 +28,10 @@ object UsbKey {
     /** The agent's certificate fingerprint, or null until the agent has written it over adb (USB then stays unused). */
     fun pin(context: Context): String? {
         cachedPin?.let { return it }
-        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PIN, null)?.takeIf { PIN_FORMAT.matches(it) }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = runCatching {
+            SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PREFS)).getString(PIN, null)
+        }.getOrNull()?.takeIf { PIN_FORMAT.matches(it) }
         cachedPin = stored
         return stored
     }
@@ -37,7 +40,9 @@ object UsbKey {
     fun setPin(context: Context, pin: String): Boolean {
         if (!PIN_FORMAT.matches(pin)) return false
         synchronized(this) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PIN, pin).commit()
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val saved = SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PREFS)).putString(PIN, pin)
+            if (!saved) return false
             cachedPin = pin
         }
         return true
@@ -51,10 +56,11 @@ object UsbKey {
         synchronized(this) {
             cached?.let { return it }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val key = prefs.getString(KEY, null)?.takeIf { it.length >= 32 } ?: run {
+            val secrets = SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PREFS))
+            val key = runCatching { secrets.getString(KEY, null) }.getOrNull()?.takeIf { it.length >= 32 } ?: run {
                 val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
                 val made = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-                prefs.edit().putString(KEY, made).commit()
+                if (!secrets.putString(KEY, made)) throw IllegalStateException("Unable to persist the encrypted USB key")
                 made
             }
             cached = key
