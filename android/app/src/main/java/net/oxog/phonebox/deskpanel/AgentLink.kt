@@ -36,7 +36,11 @@ import javax.net.ssl.X509TrustManager
  * The phone remembers every computer it was paired with; one is active over Wi-Fi (the one last plugged in, or the one
  * picked in the panel's page overview). A USB cable always wins: the plugged-in computer is used and becomes active.
  */
-class AgentLink(private val context: Context, private val onConnectedRouteChanged: () -> Unit = {}) {
+class AgentLink internal constructor(
+    private val context: Context,
+    private val onConnectedRouteChanged: () -> Unit = {},
+    secretKeyProvider: SecretKeyProvider? = null,
+) {
 
     /** [transportUnknown]: the request may or may not have reached the computer (a POST whose write or answer was cut). */
     class Reply(val code: Int, val contentType: String?, val body: InputStream, val headers: Map<String, String> = emptyMap(),
@@ -66,7 +70,7 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
     }
 
     private val prefs = context.getSharedPreferences(PAIRING_PREFS, Context.MODE_PRIVATE)
-    private val secretPrefs = SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PAIRING_PREFS))
+    private val secretPrefs = SecretPrefs(prefs, secretKeyProvider ?: AndroidKeyStoreSecretKeyProvider(context, prefs, PAIRING_PREFS))
 
     /**
      * A computer this phone is paired with; the certificate fingerprint is its id. [macs] are the MAC addresses of its
