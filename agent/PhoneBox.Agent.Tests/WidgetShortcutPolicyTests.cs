@@ -63,4 +63,13 @@ public sealed class WidgetShortcutPolicyTests
             {"id":"html1","type":"html","options":{"allowedShortcuts":["ghost"]}}]}""");
         Assert.False(WidgetShortcutPolicy.Allows(config, "p", "html1", "ghost"));
     }
+
+    [Fact]
+    public void NarrowWidgetShortcutRouteUsesThePairedPhoneAndBrowserPanelBoundaries()
+    {
+        const string path = "/api/widget/p/html1/run/safe";
+        Assert.True(Lan.AllowedOverLan(path)); // the paired phone may use it over Wi-Fi
+        Assert.True(BrowserPanel.AllowedForBrowser(path)); // the separately paired browser panel keeps its normal shortcut capability
+        Assert.False(Lan.AllowedOverLan("/api/widget/p/html1/run")); // no route without a shortcut id is used
+    }
 }
