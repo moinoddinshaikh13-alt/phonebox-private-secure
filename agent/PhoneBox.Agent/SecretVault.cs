@@ -15,7 +15,7 @@ internal sealed class SecretVault
     private readonly Func<bool, byte[]> _key;
 
     internal SecretVault(Func<bool, byte[]> keyProvider) => _key = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
-    internal static SecretVault CreateDefault() => new(create: PlatformSecretKeyStore.GetKey);
+    internal static SecretVault CreateDefault() => new(PlatformSecretKeyStore.GetKey);
 
     private static readonly (string Section, string Field)[] ObjectFields =
     [
