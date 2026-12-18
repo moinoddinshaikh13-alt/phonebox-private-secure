@@ -93,30 +93,30 @@ function webFrame(box, url) {
 // that window has passed, unless a newer value came meanwhile; refused again, the panel says so instead of dropping it
 // unseen. A widget that goes away leaves its last value to finish.
 const valueRuns = new Map(); // shortcut id -> { asked, sent, busy, timer, next }
-function runValue(id, value, asked) {
+function runValue(id, value, asked, endpoint) {
   let st = valueRuns.get(id);
   if (!st) valueRuns.set(id, st = { asked: -Infinity, sent: -Infinity, busy: false, timer: 0, next: null });
   // a tie (two widgets in the same clock tick) goes to the value already taken
   if (Number.isFinite(asked)) { if (asked <= st.asked) return; st.asked = asked; }
-  st.next = { value };
+  st.next = { value, endpoint };
   pumpValue(id, st);
 }
 function pumpValue(id, st) {
   if (st.busy || st.timer || !st.next) return;
   const wait = st.sent + VALUE_GAP - performance.now();
   if (wait > 0) { st.timer = setTimeout(() => { st.timer = 0; pumpValue(id, st); }, wait); return; }
-  const { value, retry = false } = st.next;
+  const { value, endpoint, retry = false } = st.next;
   st.next = null;
   if (!retry && performance.now() - st.sent > 1000) haptic(); // once when a drag starts
   const sentAt = st.sent = performance.now();
   st.busy = true;
   // the page's arithmetic can leave 0.30000000000000004: twelve decimals are kept, as the agent takes
-  api('/run/' + encodeURIComponent(id) + '?value=' + encodeURIComponent(String(+value.toFixed(12))), 'POST', 5000)
+  api(endpoint + '?value=' + encodeURIComponent(String(+value.toFixed(12))), 'POST', 5000)
     .then(() => null, (err) => err?.status ?? 0)
     .then((status) => {
       st.busy = false;
       if (st.next) { pumpValue(id, st); return; }
-      if (status === 429 && !retry) setTimeout(() => { if (st.sent === sentAt && !st.busy && !st.next) { st.next = { value, retry: true }; pumpValue(id, st); } }, 1000);
+      if (status === 429 && !retry) setTimeout(() => { if (st.sent === sentAt && !st.busy && !st.next) { st.next = { value, endpoint, retry: true }; pumpValue(id, st); } }, 1000);
       else if (status === 400 || status === 429) toast(t('panel.valueRefused'), 'err');
       else if (status !== null) toast(t('panel.pcNoAnswer'), 'err');
     });
@@ -124,7 +124,7 @@ function pumpValue(id, st) {
 
 W.html = {
   needs: HTML_KINDS,
-  create(box, { o, page, attention }) {
+  create(box, { o, page, w, attention }) {
     if (o.transparent) box.classList.add('bare-html');
     const url = httpUrl(o.url);
     if (url) {
@@ -163,9 +163,14 @@ W.html = {
       if (!e.data || (e.source !== frame.contentWindow && e.data.frame !== token)) return;
       const m = e.data;
       if (gone && !(m.phonebox === 'run' && 'value' in m)) return;
-      if (m.phonebox === 'run' && (cfg.shortcuts || []).some((s) => s.id === m.id)) {
-        if (!('value' in m)) { haptic(); api('/run/' + encodeURIComponent(m.id), 'POST', 5000).catch(() => toast(t('panel.pcNoAnswer'), 'err')); }
-        else if (typeof m.value === 'number' && Number.isFinite(m.value)) runValue(m.id, m.value, m.asked);
+      // Custom HTML is untrusted code in a sandboxed frame. Only a real, transient user activation in the
+      // parent browsing context may cross this bridge; a page-load postMessage or synthetic pointer event cannot.
+      // The agent independently checks the page/widget/shortcut allow-list on this narrow endpoint.
+      if (m.phonebox === 'run' && typeof m.id === 'string' && navigator.userActivation?.isActive === true
+        && page?.id && w?.id) {
+        const endpoint = '/widget/' + encodeURIComponent(page.id) + '/' + encodeURIComponent(w.id) + '/run/' + encodeURIComponent(m.id);
+        if (!('value' in m)) { haptic(); api(endpoint, 'POST', 5000).catch(() => toast(t('panel.pcNoAnswer'), 'err')); }
+        else if (typeof m.value === 'number' && Number.isFinite(m.value)) runValue(m.id, m.value, m.asked, endpoint);
       }
       if (m.phonebox === 'goto') gotoPageRef(m.page);
       // in a Smart Stack: show this card while its page asks (#1491); anywhere else the call does nothing
