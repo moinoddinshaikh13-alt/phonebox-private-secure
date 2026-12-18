@@ -196,8 +196,15 @@ internal static class PlatformSecretKeyStore
         return false;
     }
 
+    private static bool _fallbackWarningWritten;
+
     private static byte[] ReadFileKey(string path)
     {
+        if (!_fallbackWarningWritten)
+        {
+            _fallbackWarningWritten = true;
+            Console.Error.WriteLine("PhoneBox: OS secret storage is unavailable; using an owner-only fallback key file. This does not protect against another process running as the same user or backups containing the entire config directory.");
+        }
         var key = Convert.FromBase64String(File.ReadAllText(path).Trim());
         if (key.Length != 32) throw new CryptographicException("Invalid fallback vault key length.");
         AppPaths.RestrictToOwner(path);
