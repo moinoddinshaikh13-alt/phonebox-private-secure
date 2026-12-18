@@ -47,7 +47,8 @@ internal sealed class SecretVault
     /// <summary>Turns persisted ciphertext into the original JSON; NeedsMigration is true when non-empty plaintext secrets were found.</summary>
     internal (string Json, bool NeedsMigration) UnprotectConfig(string json)
     {
-        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The settings root must be an object.");
+        var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })
+            as JsonObject ?? throw new JsonException("The settings root must be an object.");
         var encrypted = false;
         var plaintext = false;
         var pending = new List<(JsonObject Owner, string Property, string Path, string Value)>();
@@ -113,7 +114,9 @@ internal sealed class SecretVault
             if (text.StartsWith(Prefix, StringComparison.Ordinal))
             {
                 // Never persist an unvalidated value that merely resembles our ciphertext marker.
-                pending.Add((owner, actual, path, Decrypt(text, path, _key(false))));
+                try { pending.Add((owner, actual, path, Decrypt(text, path, _key(false)))); }
+                catch (Exception ex) when (ex is not SecretVaultException)
+                { throw new SecretVaultException($"A secret value could not be validated ({path}); no settings were written.", ex); }
                 return;
             }
             pending.Add((owner, actual, path, text));
