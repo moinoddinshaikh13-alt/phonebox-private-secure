@@ -53,6 +53,10 @@ internal class SecretPrefs(
                 null
             }
         }
+        if (stored.startsWith("phonebox-secret:") && !stored.startsWith(LEGACY_PREFIX)) {
+            Log.e(TAG, "Unknown encrypted preference format for '$key'; value was preserved")
+            return null
+        }
         if (stored.startsWith(LEGACY_PREFIX)) {
             // Development builds that used v1 ciphertext did not bind it to the preference name. Upgrade it in place.
             return try {
