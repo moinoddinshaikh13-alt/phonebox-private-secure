@@ -1959,6 +1959,8 @@ public sealed partial class ConfigStore(string path)
     }
 
     private readonly Lock _lock = new();
+    private readonly SecretVault _secretVault = SecretVault.CreateDefault();
+    private bool _secretLoadFailed;
     private readonly TimeSpan _statInterval;
     private readonly TimeProvider _timeProvider = TimeProvider.System;
     private AgentConfig _config = Normalize(new AgentConfig());
@@ -1977,6 +1979,15 @@ public sealed partial class ConfigStore(string path)
     {
         _statInterval = statInterval;
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
+
+    internal ConfigStore(string path, SecretVault secretVault) : this(path) =>
+        _secretVault = secretVault ?? throw new ArgumentNullException(nameof(secretVault));
+
+    /// <summary>False when an encrypted secret cannot be unlocked; writes are refused until storage is available again.</summary>
+    internal bool SecretStorageAvailable
+    {
+        get { lock (_lock) { RefreshLocked(); return !_secretLoadFailed; } }
     }
 
     public string Path => path;
@@ -2053,11 +2064,34 @@ public sealed partial class ConfigStore(string path)
             _seen = stamp;
             if (stamp != _stamp)
             {
-                _config = Normalize(JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(path), ReadOpts) ?? new());
-                _stamp = stamp;
-                Replaced?.Invoke(_config);
+                var (plainJson, needsMigration) = _secretVault.UnprotectConfig(File.ReadAllText(path));
+                var loaded = Normalize(JsonSerializer.Deserialize<AgentConfig>(plainJson, ReadOpts) ?? new());
+                _secretLoadFailed = false;
+                if (needsMigration)
+                {
+                    // Replace any stale plaintext backup with an encrypted snapshot before replacing the legacy file.
+                    // A crash between these writes must never leave an old plaintext .bak behind.
+                    try { WriteLocked(loaded, backup: true, backupFromNew: true); }
+                    catch (Exception ex)
+                    {
+                        _secretLoadFailed = true;
+                        throw new SecretVaultException("The legacy settings were read, but could not be encrypted; no settings were changed.", ex);
+                    }
+                }
+                else
+                {
+                    _config = loaded;
+                    _stamp = stamp;
+                    Replaced?.Invoke(_config);
+                }
             }
             PublishSnapshotLocked();
+        }
+        catch (SecretVaultException ex)
+        {
+            _secretLoadFailed = true;
+            Volatile.Write(ref _snapshot, null);
+            Console.Error.WriteLine($"could not unlock config secrets ({path}): {ex.Message}");
         }
         catch (Exception ex)
         {
@@ -2124,6 +2158,7 @@ public sealed partial class ConfigStore(string path)
         lock (_lock)
         {
             RefreshLocked();
+            if (_secretLoadFailed) { _pluginScope.Value?.Fail(); return "The stored secrets could not be unlocked; the plugin change was not saved."; }
             var before = _seen.Ticks;
             // a newer file that could not be read is never overwritten with the settings read before it: the user's
             // hand edit would be lost (a missing file has nothing to lose)
@@ -2135,7 +2170,8 @@ public sealed partial class ConfigStore(string path)
             var cfg = JsonSerializer.Deserialize<AgentConfig>(JsonSerializer.Serialize(_config, WriteOpts), ReadOpts)!;
             cfg.Plugins = next;
             try { var after = WriteLocked(cfg); _pluginScope.Value?.Note(before, after); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _pluginScope.Value?.Fail(); return "The settings could not be written: " + ex.Message; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecretVaultException)
+            { _pluginScope.Value?.Fail(); return "The settings could not be written securely: " + ex.Message; }
             return null;
         }
     }
@@ -2224,8 +2260,10 @@ public sealed partial class ConfigStore(string path)
             // the plugin approvals come only from UpdatePlugins: any other save (the settings page, a script's PUT, a
             // phone-side edit) keeps the stored ones, whatever its body says
             RefreshLocked();
+            if (_secretLoadFailed) return "The stored secrets could not be unlocked; no settings were changed.";
             cfg.Plugins = _config.Plugins;
-            savedVersion = WriteLocked(cfg);
+            try { savedVersion = WriteLocked(cfg); }
+            catch (SecretVaultException ex) { return "Secure storage could not be accessed; no settings were saved: " + ex.Message; }
         }
         return null;
     }
@@ -2244,19 +2282,36 @@ public sealed partial class ConfigStore(string path)
     }
 
     /// <summary>Writes <paramref name="cfg"/> as the settings file (under the lock) and returns its version.</summary>
-    private long WriteLocked(AgentConfig cfg)
+    private long WriteLocked(AgentConfig cfg, bool backup = true, bool backupFromNew = false)
     {
         var before = File.GetLastWriteTimeUtc(path);
         var directory = System.IO.Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         var tmp = path + ".tmp";
-        // owner-only on macOS/Linux: the file holds the Wi-Fi, webhook and Home Assistant keys
-        AppPaths.WriteAllTextPrivate(tmp, JsonSerializer.Serialize(cfg, WriteOpts));
-        if (File.Exists(path)) AppPaths.CopyPrivate(path, path + ".bak");
+        var protectedJson = _secretVault.ProtectConfig(JsonSerializer.Serialize(cfg, WriteOpts));
+        if (File.Exists(tmp)) File.Delete(tmp);
+        AppPaths.WriteAllTextPrivate(tmp, protectedJson);
+        if (backup && File.Exists(path))
+        {
+            if (backupFromNew)
+            {
+                if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+                AppPaths.WriteAllTextPrivate(path + ".bak", protectedJson);
+            }
+            else
+            {
+                // Re-protect the old file before backing it up as well. This covers manual edits and coarse
+                // filesystem timestamps that might otherwise leave plaintext credentials in config.json.bak.
+                var previous = _secretVault.ProtectConfig(File.ReadAllText(path));
+                if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+                AppPaths.WriteAllTextPrivate(path + ".bak", previous);
+            }
+        }
         File.Move(tmp, path, overwrite: true);
         Advance(before);
         _config = cfg;
         _stamp = _seen = File.GetLastWriteTimeUtc(path);
+        _secretLoadFailed = false;
         PublishSnapshotLocked();
         Replaced?.Invoke(cfg);
         return _seen.Ticks;
@@ -2994,13 +3049,15 @@ public sealed partial class ConfigStore(string path)
         lock (_lock)
         {
             RefreshLocked();
+            if (_secretLoadFailed) return;
             c = _config;
             // The first save needs the missing-file stamp. For existing files, only overwrite a snapshot we read.
             version = (_stamp == DateTime.MinValue && !File.Exists(path) ? _seen : _stamp).Ticks;
         }
         try
         {
-            var onDisk = JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(path), ReadOpts);
+            var plainJson = _secretVault.UnprotectConfig(File.ReadAllText(path)).Json;
+            var onDisk = JsonSerializer.Deserialize<AgentConfig>(plainJson, ReadOpts);
             var damagedIcons = (onDisk?.Pages ?? []).Any(p => p is not null && IconText.Repair(p.Icon) != p.Icon)
                 || (onDisk?.Shortcuts ?? []).Any(s => s is not null && IconText.Repair(s.Icon) != s.Icon);
             // a remote machine's key or id made at load (a hand-edited file) is written too, or it would change at each start
