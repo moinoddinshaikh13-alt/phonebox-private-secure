@@ -164,6 +164,35 @@ public sealed class SecretVaultTests
     }
 
     [Fact]
+    public void SaveEncryptsPreviousFileBeforeBackupEvenWhenItsTimestampDidNotChange()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"phonebox-vault-backup-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(path, Vault().ProtectConfig("""{"lan":{"token":"initial-secret"}}"""));
+            var store = new ConfigStore(path, Vault());
+            var originalStamp = File.GetLastWriteTimeUtc(path);
+
+            // Simulate an external edit on a filesystem whose timestamp granularity did not advance.
+            File.WriteAllText(path, """{"lan":{"token":"external-plaintext-secret"}}""");
+            File.SetLastWriteTimeUtc(path, originalStamp);
+
+            var error = store.Save("""{"lan":{"token":"replacement-secret"}}""");
+
+            Assert.Null(error);
+            Assert.DoesNotContain("external-plaintext-secret", File.ReadAllText(path));
+            Assert.DoesNotContain("external-plaintext-secret", File.ReadAllText(path + ".bak"));
+            Assert.Contains(SecretVault.Prefix, File.ReadAllText(path + ".bak"));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
+            File.Delete(path + ".tmp");
+        }
+    }
+
+    [Fact]
     public void MissingVaultKeyRefusesSettingsWritesWithoutOverwritingCiphertext()
     {
         var path = Path.Combine(Path.GetTempPath(), $"phonebox-vault-locked-{Guid.NewGuid():N}.json");
