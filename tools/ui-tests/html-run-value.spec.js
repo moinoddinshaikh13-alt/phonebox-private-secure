@@ -125,6 +125,15 @@ test('the parent bridge requires a trusted gesture inside the widget and uses th
   expect(await paths(page)).toEqual(['/agent/api/widget/html-test/h0/run/seek']);
 });
 
+test('the Custom HTML gesture authorization lease expires after two seconds', async ({ page }) => {
+  const frame = await open(page, { activate: false });
+  await frame.locator('#gesture').click();
+  await page.waitForTimeout(2100);
+  await frame.evaluate(() => phonebox.run('seek'));
+  await page.waitForTimeout(100);
+  expect(await runs(page)).toEqual([]);
+});
+
 test('one trusted gesture authorizes only one discrete shortcut call', async ({ page }) => {
   const frame = await open(page, { activate: false });
   await frame.locator('#gesture').click();
