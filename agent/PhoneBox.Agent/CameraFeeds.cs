@@ -497,9 +497,8 @@ public sealed partial class CameraFeeds : IDisposable
 
     /// <summary>
     /// What ffmpeg is told: one JPEG after another on its output, at the camera's pictures a second, at most 1280 wide.
-    /// The input is the camera's RTSP address, or for this computer's screen
-    /// gdigrab's desktop, whole or one display of it: a fixed name and numbers, so nothing typed in the settings reaches
-    /// ffmpeg as an input there.
+    /// Desktop capture uses a fixed gdigrab input. For RTSP, the URL (which may contain credentials) is sent over the
+    /// process's private stdin as an ffconcat manifest; it is never included in the process command line.
     /// </summary>
     internal static string[] Arguments(CameraSource source, DisplayRect? area = null)
     {
@@ -510,10 +509,25 @@ public sealed partial class CameraFeeds : IDisposable
         string[] input = desktop
             // gdigrab grabs at its own rate (30 by default): asking for the pictures the phone gets keeps it light
             ? ["-f", "gdigrab", "-framerate", N(fps), .. region, "-i", "desktop"]
-            // rtsps is TLS, which needs TCP
-            : ["-rtsp_transport", source.Transport == "udp" && !source.Url.StartsWith("rtsps:", StringComparison.OrdinalIgnoreCase) ? "udp" : "tcp", "-i", source.Url];
+            // The nested RTSP input is described on stdin, not in argv. The outer whitelist includes pipe:0;
+            // the manifest gives the nested demuxer only the protocols needed for RTSP/RTP.
+            : ["-protocol_whitelist", "file,pipe,crypto,data,rtsp,tcp,udp,rtp", "-f", "concat", "-safe", "0", "-i", "pipe:0"];
         return ["-hide_banner", "-nostdin", "-loglevel", "error", .. input, "-an", "-sn", "-dn",
             "-vf", $"fps={fps},scale='min(1280,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "6", "pipe:1"];
+    }
+
+    /// <summary>ffconcat input sent through the redirected stdin pipe; credentials never become process arguments.</summary>
+    internal static string? InputManifest(CameraSource source)
+    {
+        if (source.Kind == DesktopKind) return null;
+        if (!ValidUrl(source.Url)) throw new InvalidOperationException("Camera address must be an RTSP or RTSPS URL");
+        var uri = new Uri(source.Url, UriKind.Absolute);
+        var address = uri.AbsoluteUri;
+        if (address.Contains('\r') || address.Contains('\n'))
+            throw new InvalidOperationException("Camera address contains an invalid line break");
+        var quoted = address.Replace("\\", "\\\\").Replace("'", "\\'");
+        var transport = source.Transport == "udp" && !uri.Scheme.Equals("rtsps", StringComparison.OrdinalIgnoreCase) ? "udp" : "tcp";
+        return $"ffconcat version 1.0\nfile '{quoted}'\noption protocol_whitelist file,crypto,data,rtsp,tcp,udp,rtp\noption rtsp_transport {transport}\n";
     }
 
     /// <summary>Whether an address may be handed to ffmpeg: only RTSP, so a pasted file:, concat: or http: input is refused.</summary>
