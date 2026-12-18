@@ -182,9 +182,15 @@ public sealed class SecretVaultTests
 
             Assert.Null(error);
             Assert.Null(secondError);
-            Assert.DoesNotContain("external-plaintext-secret", File.ReadAllText(path));
-            Assert.DoesNotContain("external-plaintext-secret", File.ReadAllText(path + ".bak"));
-            Assert.Contains(SecretVault.Prefix, File.ReadAllText(path + ".bak"));
+            var current = File.ReadAllText(path);
+            var backup = File.ReadAllText(path + ".bak");
+            Assert.DoesNotContain("external-plaintext-secret", current);
+            Assert.DoesNotContain("replacement-secret", current);
+            Assert.DoesNotContain("second-replacement-secret", current);
+            Assert.DoesNotContain("external-plaintext-secret", backup);
+            Assert.DoesNotContain("replacement-secret", backup);
+            Assert.DoesNotContain("second-replacement-secret", backup);
+            Assert.Contains(SecretVault.Prefix, backup);
         }
         finally
         {
