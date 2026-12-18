@@ -58,7 +58,7 @@ test('Custom HTML receives only explicitly selected push keys', async ({ page })
     await fetch('/agent/api/push/secret', { method: 'POST', body: JSON.stringify('hidden') });
   });
   await expect.poll(() => frame.evaluate(() => Object.keys(phonebox.data.push || {}).sort())).toEqual(['allowed']);
-  expect(await frame.evaluate(() => phonebox.data.push.allowed?.value)).toBe('visible');
+  expect(await frame.evaluate(() => phonebox.data.push.allowed?.data)).toBe('visible');
 });
 
 test('the settings editor keeps legacy data grants visible and new widgets start with none', async ({ page }) => {
