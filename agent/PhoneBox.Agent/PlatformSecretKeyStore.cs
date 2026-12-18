@@ -223,7 +223,7 @@ internal static class PlatformSecretKeyStore
             writer.Write(Convert.ToBase64String(key));
             writer.Flush();
             stream.Flush(true);
-            return key;
+            return ReadFileKey(path);
         }
         catch (IOException) when (File.Exists(path)) { return ReadFileKey(path); }
     }
