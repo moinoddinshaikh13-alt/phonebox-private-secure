@@ -2156,6 +2156,18 @@ app.MapPost("/api/procs/kill", (string? name, int? pid, ProcessMonitor procs, Co
     return r.Killed > 0 ? Results.Json(r) : Results.Json(r, statusCode: 409);
 });
 
+// A Custom HTML widget can run only a shortcut explicitly allowed by that widget's own saved settings.
+// The panel also checks transient browser user activation before sending this request; this server-side check is
+// authoritative for the widget/page/shortcut relationship and prevents a forged widget id from borrowing another card's grant.
+app.MapPost("/api/widget/{pageId}/{widgetId}/run/{id}", (string pageId, string widgetId, string id, bool? hold, string? value,
+    ConfigStore cfg, PushStore push, AudioControl audio, ILogger<Program> log) =>
+{
+    var config = cfg.Get();
+    if (!WidgetShortcutPolicy.Allows(config, pageId, widgetId, id))
+        return Results.Json(new { error = "This widget is not allowed to run that shortcut." }, statusCode: StatusCodes.Status403Forbidden);
+    return RunShortcutForPhone(config, id, log, push, audio, hold == true, value);
+});
+
 // ?value=37: a number for a key that takes one (its settings give a range); see ShortcutValues
 app.MapPost("/api/run/{id}", (string id, bool? hold, string? value, ConfigStore cfg, PushStore push, AudioControl audio, ILogger<Program> log) =>
     RunShortcutForPhone(cfg.Get(), id, log, push, audio, hold == true, value));
