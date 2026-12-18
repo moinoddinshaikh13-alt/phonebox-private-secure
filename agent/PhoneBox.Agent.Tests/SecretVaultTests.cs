@@ -178,8 +178,10 @@ public sealed class SecretVaultTests
             File.SetLastWriteTimeUtc(path, originalStamp);
 
             var error = store.Save("""{"lan":{"token":"replacement-secret"}}""");
+            var secondError = store.Save("""{"lan":{"token":"second-replacement-secret"}}""");
 
             Assert.Null(error);
+            Assert.Null(secondError);
             Assert.DoesNotContain("external-plaintext-secret", File.ReadAllText(path));
             Assert.DoesNotContain("external-plaintext-secret", File.ReadAllText(path + ".bak"));
             Assert.Contains(SecretVault.Prefix, File.ReadAllText(path + ".bak"));
