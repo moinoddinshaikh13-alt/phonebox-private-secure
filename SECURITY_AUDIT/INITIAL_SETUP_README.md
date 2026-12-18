@@ -6,12 +6,12 @@ This repository is the working derivative of [PhoneBox](https://github.com/ersin
 
 - [x] Initial source-level security audit recorded in [SECURITY_AUDIT/PHONEBOX_PRIVATE_SECURE_AUDIT.md](SECURITY_AUDIT/PHONEBOX_PRIVATE_SECURE_AUDIT.md).
 - [x] Dedicated hardening branch created: `security/hardening-baseline`.
-- [ ] Import the complete upstream source and history.
-- [ ] Verify imported source against the reviewed upstream baseline (`bf7e4315c311a621b52e367b7691720a1c2bfbc4`).
+- [x] Import application source, tests, documentation and MIT license from reviewed upstream commit `bf7e4315c311a621b52e367b7691720a1c2bfbc4`.
+- [x] Verify imported source tree and restore all seven current upstream GitHub Actions workflows.
 - [ ] Implement remediations with regression tests.
 - [ ] Validate Windows and Android behavior before release.
 
-**Important:** This branch currently contains the audit documentation only. The upstream source has not yet been imported, so this is not a runnable PhoneBox build. The first import attempt failed closed because upstream advanced; the three-commit delta has now been reviewed and the import is being retried against the exact reviewed commit.
+**Current state:** This is now a runnable source baseline, not an audit-only repository. The import used a deliberate history filter to work around GitHub Actions' restricted `GITHUB_TOKEN`: `.github/workflows` was removed from the imported upstream commit history, then all seven workflow files present at the reviewed upstream commit were restored at the new branch tip through the GitHub integration. Application source, tests, docs, LICENSE and rewritten release tags were retained. Therefore this is not a byte-for-byte/pristine Git history mirror: historical workflow-file changes are not preserved, and `upstream/main-filtered` is explicitly a filtered-history reference. `main` and `security/hardening-baseline` currently point to the same imported baseline.
 
 ## Development principles
 
