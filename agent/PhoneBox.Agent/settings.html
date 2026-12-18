@@ -2422,6 +2422,10 @@ const sharedProviders = () => Array.isArray(cfg.codexBar?.providers) ? cfg.codex
 const followsShared = (w) => FOLLOWS_SHARED.has(w.type) && !Array.isArray(w.options?.providers);
 function optVal(w, o) {
   if (o.key === 'providers' && followsShared(w)) return sharedProviders();
+  // Custom HTML widgets created before per-widget data scopes retain the data they already received.
+  // Their inspector shows those legacy grants selected, so the owner can narrow them deliberately.
+  if (w.type === 'html' && o.key === 'dataScopes' && !(w.options && o.key in w.options))
+    return ['state', 'push', 'weather', 'work', 'quotas'];
   const value = w.options && o.key in w.options ? w.options[o.key] : o.default;
   // The previous Clock alignment value is an alias for the logical start.
   return w.type === 'clock' && o.key === 'align' && value === 'left' ? 'start' : value;
