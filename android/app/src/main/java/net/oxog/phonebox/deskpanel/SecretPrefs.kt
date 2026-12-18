@@ -121,7 +121,8 @@ internal class AndroidKeyStoreSecretKeyProvider(
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.M)
     private fun getOrCreateAesKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        runCatching { store.getKey(alias, null) as? SecretKey }.getOrNull()?.let { return it }
+        if (store.containsAlias(alias)) store.deleteEntry(alias)
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
@@ -145,16 +146,21 @@ internal class AndroidKeyStoreSecretKeyProvider(
         val certificate: Certificate? = store.getCertificate(rsaAlias)
         val wrapped = prefs.getString(wrappedKeyPreference, null)
         if (certificate != null && wrapped != null) {
-            val privateKey = store.getKey(rsaAlias, null) as? java.security.PrivateKey
-                ?: throw IllegalStateException("Android Keystore RSA key is unavailable")
-            val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
-            cipher.init(Cipher.DECRYPT_MODE, privateKey)
-            val raw = cipher.doFinal(Base64.decode(wrapped, Base64.NO_WRAP))
-            if (raw.size != 32) throw IllegalStateException("Wrapped AES key has an invalid size")
-            return SecretKeySpec(raw, "AES")
+            try {
+                val privateKey = store.getKey(rsaAlias, null) as? java.security.PrivateKey
+                    ?: throw IllegalStateException("Android Keystore RSA key is unavailable")
+                val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
+                cipher.init(Cipher.DECRYPT_MODE, privateKey)
+                val raw = cipher.doFinal(Base64.decode(wrapped, Base64.NO_WRAP))
+                if (raw.size != 32) throw IllegalStateException("Wrapped AES key has an invalid size")
+                return SecretKeySpec(raw, "AES")
+            } catch (error: Exception) {
+                Log.e("PhoneBox.SecretPrefs", "Unable to unwrap the legacy-device AES key; stored secrets will need re-pairing", error)
+            }
         }
 
         if (store.containsAlias(rsaAlias)) store.deleteEntry(rsaAlias)
+        prefs.edit().remove(wrappedKeyPreference).commit()
         val start = Calendar.getInstance()
         val end = Calendar.getInstance().apply { add(Calendar.YEAR, 30) }
         val generator = KeyPairGenerator.getInstance("RSA", "AndroidKeyStore")
