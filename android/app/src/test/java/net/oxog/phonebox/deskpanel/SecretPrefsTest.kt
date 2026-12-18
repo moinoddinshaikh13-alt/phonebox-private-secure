@@ -66,6 +66,22 @@ class SecretPrefsTest {
     }
 
     @Test
+    fun unavailableKeystoreNeverReplacesExistingCiphertext() {
+        val backing = prefs()
+        val original = secrets(backing)
+        assertTrue(original.putString("pcs", """[{"id":"paired-pc","token":"important"}]"""))
+        val stored = backing.getString("pcs", null)
+
+        val unavailable = SecretPrefs(backing, SecretKeyProvider {
+            throw IllegalStateException("Keystore is temporarily unavailable")
+        })
+
+        assertNull(unavailable.getString("pcs", null))
+        assertFalse(unavailable.putString("pcs", "[]"))
+        assertEquals(stored, backing.getString("pcs", null))
+    }
+
+    @Test
     fun androidKeystoreProviderCanRoundTripASecret() {
         val context = RuntimeEnvironment.getApplication()
         val backing = context.getSharedPreferences("android-keystore-secret-test-${UUID.randomUUID()}", Context.MODE_PRIVATE)
