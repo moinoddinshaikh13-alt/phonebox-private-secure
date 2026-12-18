@@ -47,6 +47,7 @@ addEventListener('touchmove',function(e){var s=sw;if(e.touches.length!==1)sw=nul
 addEventListener('touchcancel',function(){sw=null},{capture:true,passive:true});
 addEventListener('touchend',function(e){var s=sw,t=Date.now();sw=null;if(!s||e.changedTouches.length!==1)return;var dx=e.changedTouches[0].screenX-s.x,dy=e.changedTouches[0].screenY-s.y;
 after(e,function(no){if(!no&&!s.no&&t-s.t<700&&Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy)*1.3)post({phonebox:'swipe',dir:dx<0?1:-1})})},{capture:true,passive:true});
+var navigationOrigins=__PB_ORIGINS__;addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;try{var u=new URL(a.href,location.href);if(!navigationOrigins.includes(u.origin))e.preventDefault()}catch(_){e.preventDefault()}},true);
 addEventListener('pagehide',function(){if(asking){asking=false;post({phonebox:'attention',on:false})}for(var id in vals){var q=vals[id];if(q.timer){clearTimeout(q.timer);q.timer=0;post({phonebox:'run',id:id,value:q.v,asked:q.asked})}}});
 addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});})();<\/script>`;
 export const HTML_KINDS = ['state', 'push', 'weather', 'work', 'quotas'];
@@ -187,7 +188,7 @@ W.html = {
     // a token of this frame's own in its prelude: its messages are known by it even once the iframe is gone (a removed
     // frame has no contentWindow left to compare), and no other widget's page can read it
     const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
-    frame.srcdoc = HTML_PRELUDE.replace('__PB_FRAME__', token).replace('__PB_CSP__', csp) + (o.html || '');
+    frame.srcdoc = HTML_PRELUDE.replace('__PB_FRAME__', token).replace('__PB_CSP__', csp).replace('__PB_ORIGINS__', JSON.stringify(networkOrigins)) + (o.html || '');
     box.append(frame);
     const wantsSpectrum = o.spectrum === true;
     // Share Spectrum bars' capture keep-alive and visibility check so a Custom HTML widget counts only while on screen.
