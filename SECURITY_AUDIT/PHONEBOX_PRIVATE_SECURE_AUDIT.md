@@ -2,14 +2,14 @@
 
 **Audit date:** 19 December 2026  
 **Upstream:** https://github.com/ersinkoc/phonebox  
-**Branch inspected:** `security/hardening-baseline` (same head as `main`)  
+**Branch inspected:** `security/hardening-baseline` (active remediation branch; `main` remains the imported baseline)  
 **Initial reviewed baseline:** 273596e3d8a4f168dff7a618822775b8beed12b2  
 **Import baseline after delta review:** bf7e4315c311a621b52e367b7691720a1c2bfbc4  
 **Latest release checked:** v0.11.7 (7f3e7fb68594b8f4ac3b909d4b0c16508f14b5a2)  
 **Delta:** main is 59 commits ahead of v0.11.7, 0 behind.  
 **License:** MIT. Preserve upstream LICENSE and copyright notices.
 
- > Initial source audit baseline. Upstream source import is complete; no security remediation has been merged yet.
+ > Initial source audit baseline. Upstream source import is complete. PR #2 contains the first PB-01/PB-02 remediations; they remain under CI validation and are not merged.
 
 ## Repository setup gate
 - [x] Keep repository public during development for Actions runners, as explicitly decided; do not commit secrets or private device data.
@@ -24,9 +24,10 @@
 - Reviewed upstream commit: `bf7e4315c311a621b52e367b7691720a1c2bfbc4`.
 - GitHub Actions import run #4 succeeded: https://github.com/moinoddinshaikh13-alt/phonebox-private-secure/actions/runs/50394012909.
 - `upstream/main-filtered` contains the upstream history after `git-filter-repo` removed `.github/workflows` from all historical commits. This was required because the Actions `GITHUB_TOKEN` was refused when pushing historical commits that modify workflow files.
-- The seven workflow files present at the reviewed upstream commit were then restored individually at the branch tip through the connected GitHub integration.
+- The seven workflow files present at the reviewed upstream commit were restored individually at the branch tip through the connected GitHub integration; their blob IDs match upstream exactly.
+- A recursive Git tree comparison verified all 1,994 non-`.github` entries (paths, modes, types and blob IDs) match the reviewed upstream commit exactly. The `.github` tree differs as expected because its historical workflow directory was filtered.
 - Application source, tests, docs, LICENSE and rewritten release tags were retained. Historical changes to workflow files are not retained; this repository is not a pristine history mirror.
-- `main` and `security/hardening-baseline` are synchronized at the current imported baseline plus audit documentation. The import helper workflow/trigger are not part of the application source tree.
+- `main` remains at the imported baseline plus audit documentation. `security/hardening-baseline` has since advanced with in-progress remediation commits and is proposed to `main` in PR #2. The import helper workflow/trigger are not part of the application source tree.
 
 ## Confirmed findings
 
