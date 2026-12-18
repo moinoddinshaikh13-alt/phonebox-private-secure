@@ -35,7 +35,7 @@
 | PB-01 | High | Custom HTML receives broad state, push, weather, work/session and quota data; no equivalent CSP/network isolation for ordinary Custom HTML | android/app/src/main/assets/www/widgets/pc.js (HTML_PRELUDE, HTML_KINDS, send(), iframe srcdoc); docs/PLUGINS-DESIGN.md |
 | PB-02 | High | Custom HTML can call phonebox.run() and invoke configured shortcut IDs; no user-gesture check exists for frame-originated run requests | pc.js message handler; Program.cs /api/run/{id}; Shortcuts.cs |
 | PB-03 | High | Agent tokens/passwords stored in config.json and copied to config.json.bak in plaintext; write-only UI fields are not encryption at rest | Config.cs ConfigStore.WriteLocked/KeepWriteOnly; AppPaths.cs |
-| PB-04 | High | RTSP camera URL, including userinfo credentials, is passed to FFmpeg as a process argument | CameraFeeds.cs Arguments()/FfmpegRun.Start(); PRIVACY.md |
+| PB-04 | High (remediation in PR #3; CI validation pending) | RTSP camera URLs, including credentials, were passed in FFmpeg argv. PR #3 sends an ffconcat manifest through redirected stdin; argv contains only `pipe:0`, and nested RTSP protocol/transport options are constrained. URL-at-rest exposure remains part of PB-03. | CameraFeeds.cs Arguments()/InputManifest()/FfmpegRun.Start(); CameraFeedsTests.cs |
 | PB-05 | High | Updater verifies asset against SHA256SUMS from same release but inspected updater does not verify GitHub provenance or expected Authenticode publisher | UpdateService.cs VerifiedDownloadAsync; release.yml publishes provenance |
 | PB-06 | Medium by default; High if exposed | Local control port is unauthenticated by design; upstream warns against reverse-proxy exposure because it can expose settings/command control and undermine browser checks | SECURITY.md; RequestGate.cs; Lan.cs |
 | PB-07 | Medium | Android paired token and USB key/pin are stored in ordinary private SharedPreferences, not Android Keystore encryption | AgentLink.kt; UsbKey.kt |
@@ -69,7 +69,7 @@ Severity means potential impact and exposure, not evidence of exploitation.
 6. Windows DPAPI CurrentUser secret vault and safe migration from existing config.
 7. Android Keystore encryption for paired Wi-Fi tokens and USB key; safe migration.
 8. macOS Keychain and Linux Secret Service (or explicit secure fallback warning).
-9. Remove RTSP credentials from FFmpeg arguments using credential-safe relay/in-process transport; redact logs/diagnostics.
+9. PR #3 removes RTSP credentials from FFmpeg arguments by passing the URL in a private stdin ffconcat manifest; existing log masking is retained. CI validation and a real-camera regression test remain.
 
 ### Phase C — Update trust and transparency
 10. Verify GitHub build attestations against expected repository/workflow before installation.
@@ -95,9 +95,10 @@ Severity means potential impact and exposure, not evidence of exploitation.
 - Backup/restore and recovery tested.
 
 ### Camera
-- Process list has no RTSP credentials.
+- FFmpeg process arguments contain no RTSP URL or credentials; only `pipe:0` identifies the input.
+- The manifest is sent through redirected stdin; RTSP and RTSPS protocol/transport options remain supported.
 - No credentials in logs/errors/diagnostics.
-- RTSP/RTSPS playback and reconnect continue.
+- RTSP/RTSPS playback and reconnect continue on Windows/macOS/Linux.
 
 ### Updates
 - Corrupt asset rejected.
@@ -123,7 +124,8 @@ For each integration record destination, data categories, trigger/interval, loca
 - Source-based audit of selected security-critical paths and policy sections; not a formal penetration test.
 - AV reports examined but no binaries independently detonated or reverse engineered.
 - No Windows 11 or handset runtime tests performed here.
-- No remediation has been applied and no hardened-build tests have been run.
+- PR #2 contains in-progress PB-01/PB-02 changes; PR #3 contains the PB-04 stdin-manifest change. Both are unmerged and their latest CI validation is pending.
+- The FFmpeg stdin/concat transport was smoke-tested locally with FFmpeg using a finite HTTP input and an RTSP connection attempt; no physical RTSP camera or Windows/macOS device test has been run.
 
 
 ## Upstream delta review — 19 December 2026
