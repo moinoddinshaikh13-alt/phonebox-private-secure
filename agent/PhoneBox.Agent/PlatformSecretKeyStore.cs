@@ -43,8 +43,19 @@ internal static class PlatformSecretKeyStore
         if (!create) throw new FileNotFoundException("The PhoneBox DPAPI vault key is missing.", path);
         var made = RandomNumberGenerator.GetBytes(32);
         Directory.CreateDirectory(AppPaths.ConfigDir);
-        AppPaths.WriteAllTextPrivate(path, "PBX-DPAPI-v1:" + Convert.ToBase64String(DpapiProtect(made)));
-        return made;
+        var temporary = path + ".tmp";
+        try
+        {
+            AppPaths.WriteAllTextPrivate(temporary, "PBX-DPAPI-v1:" + Convert.ToBase64String(DpapiProtect(made)));
+            File.Move(temporary, path, overwrite: false);
+            return made;
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            // Another PhoneBox process created the per-user key first; use that stable value.
+            return WindowsKey(create: false);
+        }
+        finally { try { File.Delete(temporary); } catch { } }
     }
 
     private static byte[] MacKey(bool create)
