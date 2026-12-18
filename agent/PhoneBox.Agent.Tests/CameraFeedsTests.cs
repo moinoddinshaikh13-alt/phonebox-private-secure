@@ -113,6 +113,45 @@ public sealed class CameraFeedsTests : IDisposable
     }
 
     [Fact]
+    public void RtspCredentialsAreSentOnPrivateStdinRatherThanInFfmpegArguments()
+    {
+        var source = Store().Get().Cameras.Sources[0];
+        var args = CameraFeeds.Arguments(source);
+        var joined = string.Join(" ", args);
+        Assert.DoesNotContain("s3cret", joined);
+        Assert.DoesNotContain(source.Url, joined);
+        var input = Array.IndexOf(args, "-i");
+        Assert.True(input >= 0);
+        Assert.Equal("pipe:0", args[input + 1]);
+
+        var manifest = CameraFeeds.InputManifest(source)!;
+        Assert.Contains(source.Url, manifest);
+        Assert.Contains("option protocol_whitelist file,crypto,data,rtsp,tcp,udp,rtp,tls", manifest);
+        Assert.Contains("option rtsp_transport tcp", manifest);
+    }
+
+    [Fact]
+    public void RtspTransportPreferenceIsPreservedAndRtspsAlwaysUsesTcp()
+    {
+        var udpStore = Store();
+        Assert.Null(udpStore.Save("""{"cameras":{"sources":[{"id":"cam000001","name":"Door","url":"rtsp://admin:s3cret@192.168.1.20:554/stream1","transport":"udp"}]}}"""));
+        var udp = CameraFeeds.InputManifest(udpStore.Get().Cameras.Sources[0])!;
+        Assert.Contains("option rtsp_transport udp", udp);
+
+        var tlsStore = Store(url: "rtsps://admin:s3cret@192.168.1.20:554/stream1");
+        Assert.Null(tlsStore.Save("""{"cameras":{"sources":[{"id":"cam000001","name":"Door","url":"rtsps://admin:s3cret@192.168.1.20:554/stream1","transport":"udp"}]}}"""));
+        var tls = CameraFeeds.InputManifest(tlsStore.Get().Cameras.Sources[0])!;
+        Assert.Contains("option rtsp_transport tcp", tls);
+    }
+
+    [Fact]
+    public void InvalidCameraAddressCannotBecomeAnFfconcatManifest()
+    {
+        var source = Store().Get().Cameras.Sources[0] with { Url = "file:///etc/passwd" };
+        Assert.Throws<InvalidOperationException>(() => CameraFeeds.InputManifest(source));
+    }
+
+    [Fact]
     public void TheAddressNeverGoesToThePhone()
     {
         var pub = JsonSerializer.Serialize(Store().Get().ToPublic());
