@@ -2289,6 +2289,7 @@ public sealed partial class ConfigStore(string path)
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         var tmp = path + ".tmp";
         var protectedJson = _secretVault.ProtectConfig(JsonSerializer.Serialize(cfg, WriteOpts));
+        if (File.Exists(tmp)) File.Delete(tmp);
         AppPaths.WriteAllTextPrivate(tmp, protectedJson);
         if (backup && File.Exists(path))
         {
@@ -2302,6 +2303,7 @@ public sealed partial class ConfigStore(string path)
                 // Re-protect the old file before backing it up as well. This covers manual edits and coarse
                 // filesystem timestamps that might otherwise leave plaintext credentials in config.json.bak.
                 var previous = _secretVault.ProtectConfig(File.ReadAllText(path));
+                if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
                 AppPaths.WriteAllTextPrivate(path + ".bak", previous);
             }
         }
