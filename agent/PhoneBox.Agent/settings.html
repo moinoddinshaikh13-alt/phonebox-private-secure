@@ -2426,6 +2426,8 @@ function optVal(w, o) {
   // Their inspector shows those legacy grants selected, so the owner can narrow them deliberately.
   if (w.type === 'html' && o.key === 'dataScopes' && !(w.options && o.key in w.options))
     return ['state', 'push', 'weather', 'work', 'quotas'];
+  if (w.type === 'html' && o.key === 'pushKeys' && !(w.options && o.key in w.options))
+    return !(w.options && 'dataScopes' in w.options) ? ['*'] : [];
   const value = w.options && o.key in w.options ? w.options[o.key] : o.default;
   // The previous Clock alignment value is an alias for the logical start.
   return w.type === 'clock' && o.key === 'align' && value === 'left' ? 'start' : value;
