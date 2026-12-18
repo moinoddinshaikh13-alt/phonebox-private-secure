@@ -51,6 +51,16 @@ test('Custom HTML receives only the selected PC data categories', async ({ page 
   await expect.poll(() => stateFrame.evaluate(() => Object.keys(phonebox.data))).toEqual(['state']);
 });
 
+test('Custom HTML receives only explicitly selected push keys', async ({ page }) => {
+  const frame = await open(page, { dataScopes: ['push'], pushKeys: ['allowed'] });
+  await page.evaluate(async () => {
+    await fetch('/agent/api/push/allowed', { method: 'POST', body: JSON.stringify('visible') });
+    await fetch('/agent/api/push/secret', { method: 'POST', body: JSON.stringify('hidden') });
+  });
+  await expect.poll(() => frame.evaluate(() => Object.keys(phonebox.data.push || {}).sort())).toEqual(['allowed']);
+  expect(await frame.evaluate(() => phonebox.data.push.allowed?.value)).toBe('visible');
+});
+
 test('the settings editor keeps legacy data grants visible and new widgets start with none', async ({ page }) => {
   await page.addInitScript((config) => localStorage.setItem('pb-demo-config', config), JSON.stringify({
     display: { language: 'en' }, shortcuts: [], rules: [],
