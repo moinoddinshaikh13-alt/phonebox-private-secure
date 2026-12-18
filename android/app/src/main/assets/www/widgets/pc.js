@@ -79,6 +79,21 @@ function htmlNetworkOrigins(values) {
   return [...origins];
 }
 
+function htmlPushData(options) {
+  const source = D.push && typeof D.push === 'object' ? D.push : {};
+  const keys = options?.pushKeys === undefined
+    ? (options?.dataScopes === undefined ? ['*'] : [])
+    : (Array.isArray(options.pushKeys) ? options.pushKeys : []);
+  if (keys.includes('*')) return source;
+  const selected = new Set(keys.filter((key) => typeof key === 'string' && key.length <= 120));
+  const scoped = {};
+  for (const key of selected) {
+    if (Object.prototype.hasOwnProperty.call(source, key))
+      Object.defineProperty(scoped, key, { value: source[key], enumerable: true, writable: true, configurable: true });
+  }
+  return scoped;
+}
+
 function customHtmlCsp(origins) {
   const remote = origins.length ? ' ' + origins.join(' ') : '';
   const connect = origins.length ? origins.join(' ') : "'none'";
@@ -195,7 +210,7 @@ W.html = {
     // Share Spectrum bars' capture keep-alive and visibility check so a Custom HTML widget counts only while on screen.
     const unwatchSpectrum = wantsSpectrum ? watchSpectrum(box, page) : null;
     let loaded = false, lastSpecSent = -Infinity, lastSpecAt = null;
-    const send = (kind) => { if ((dataKinds.includes(kind) || (kind === 'spectrum' && wantsSpectrum)) && D[kind] != null) try { frame.contentWindow?.postMessage({ phonebox: 'data', kind, value: D[kind] }, '*'); } catch (_) {} };
+    const send = (kind) => { const value = kind === 'push' ? htmlPushData(o) : D[kind]; if ((dataKinds.includes(kind) || (kind === 'spectrum' && wantsSpectrum)) && value != null) try { frame.contentWindow?.postMessage({ phonebox: 'data', kind, value }, '*'); } catch (_) {} };
     const sendSpectrum = () => {
       if (!wantsSpectrum || !loaded || !D.spectrum || !spectrumShown(box, page)) return;
       if (D.spectrumAt == null || Date.now() - D.spectrumAt > FRAME_GRACE || D.spectrumAt === lastSpecAt) return;
