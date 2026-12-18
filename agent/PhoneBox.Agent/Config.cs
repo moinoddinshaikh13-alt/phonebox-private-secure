@@ -2297,7 +2297,13 @@ public sealed partial class ConfigStore(string path)
                 if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
                 AppPaths.WriteAllTextPrivate(path + ".bak", protectedJson);
             }
-            else AppPaths.CopyPrivate(path, path + ".bak");
+            else
+            {
+                // Re-protect the old file before backing it up as well. This covers manual edits and coarse
+                // filesystem timestamps that might otherwise leave plaintext credentials in config.json.bak.
+                var previous = _secretVault.ProtectConfig(File.ReadAllText(path));
+                AppPaths.WriteAllTextPrivate(path + ".bak", previous);
+            }
         }
         File.Move(tmp, path, overwrite: true);
         Advance(before);
