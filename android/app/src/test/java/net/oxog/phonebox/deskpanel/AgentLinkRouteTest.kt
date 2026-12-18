@@ -49,6 +49,7 @@ class AgentLinkRouteTest {
         val prefs = context.getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE)
         val originalSecrets = testSecrets(context)
         val original = originalSecrets.encode(
+            "pcs",
             JSONArray()
                 .put(AgentLink.Pc("A", "A", emptyList(), 8766, "wifi-token-A").json())
                 .put(AgentLink.Pc("B", "B", emptyList(), 8766, "wifi-token-B").json())
