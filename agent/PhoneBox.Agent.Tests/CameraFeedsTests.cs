@@ -125,7 +125,8 @@ public sealed class CameraFeedsTests : IDisposable
         Assert.Equal("pipe:0", args[input + 1]);
 
         var manifest = CameraFeeds.InputManifest(source)!;
-        Assert.Contains(source.Url, manifest);
+        Assert.Contains("rtsp://admin:s3cret@192.168.1.20", manifest);
+        Assert.Contains("/stream1", manifest);
         Assert.Contains("option protocol_whitelist file,crypto,data,rtsp,tcp,udp,rtp,tls", manifest);
         Assert.Contains("option rtsp_transport tcp", manifest);
     }
