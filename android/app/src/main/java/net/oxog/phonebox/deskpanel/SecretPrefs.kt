@@ -121,8 +121,16 @@ internal class AndroidKeyStoreSecretKeyProvider(
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.M)
     private fun getOrCreateAesKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        runCatching { store.getKey(alias, null) as? SecretKey }.getOrNull()?.let { return it }
-        if (store.containsAlias(alias)) store.deleteEntry(alias)
+        if (store.containsAlias(alias)) {
+            // An existing alias may protect encrypted preferences. Never delete/replace it just because Keystore
+            // temporarily cannot read it: doing so would permanently strand every value encrypted with that key.
+            return try {
+                store.getKey(alias, null) as? SecretKey
+                    ?: throw IllegalStateException("Existing Android Keystore AES key is unavailable")
+            } catch (error: Exception) {
+                throw IllegalStateException("Existing Android Keystore AES key cannot be unlocked; stored values were preserved", error)
+            }
+        }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
@@ -145,22 +153,23 @@ internal class AndroidKeyStoreSecretKeyProvider(
         val rsaAlias = "$alias.rsa"
         val certificate: Certificate? = store.getCertificate(rsaAlias)
         val wrapped = prefs.getString(wrappedKeyPreference, null)
-        if (certificate != null && wrapped != null) {
-            try {
+        if (certificate != null || wrapped != null) {
+            if (certificate == null || wrapped == null)
+                throw IllegalStateException("Existing Android Keystore RSA key and wrapped AES key do not match; stored values were preserved")
+            return try {
                 val privateKey = store.getKey(rsaAlias, null) as? java.security.PrivateKey
-                    ?: throw IllegalStateException("Android Keystore RSA key is unavailable")
+                    ?: throw IllegalStateException("Existing Android Keystore RSA key is unavailable")
                 val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
                 cipher.init(Cipher.DECRYPT_MODE, privateKey)
                 val raw = cipher.doFinal(Base64.decode(wrapped, Base64.NO_WRAP))
                 if (raw.size != 32) throw IllegalStateException("Wrapped AES key has an invalid size")
-                return SecretKeySpec(raw, "AES")
+                SecretKeySpec(raw, "AES")
             } catch (error: Exception) {
-                Log.e("PhoneBox.SecretPrefs", "Unable to unwrap the legacy-device AES key; stored secrets will need re-pairing", error)
+                Log.e("PhoneBox.SecretPrefs", "Unable to unwrap the existing Android Keystore AES key; stored values were preserved", error)
+                throw IllegalStateException("Existing Android Keystore AES key cannot be unlocked; stored values were preserved", error)
             }
         }
 
-        if (store.containsAlias(rsaAlias)) store.deleteEntry(rsaAlias)
-        prefs.edit().remove(wrappedKeyPreference).commit()
         val start = Calendar.getInstance()
         val end = Calendar.getInstance().apply { add(Calendar.YEAR, 30) }
         val generator = KeyPairGenerator.getInstance("RSA", "AndroidKeyStore")
