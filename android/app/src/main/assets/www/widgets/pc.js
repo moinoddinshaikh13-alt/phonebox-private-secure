@@ -37,7 +37,7 @@ if(wait<=0){q.at=now;return post({phonebox:'run',id:id,value:v,asked:q.asked})}
 q.timer=setTimeout(function(){q.timer=0;q.at=performance.now();post({phonebox:'run',id:id,value:q.v,asked:q.asked})},wait)},
 goto:function(p){post({phonebox:'goto',page:p})},
 attention:function(on){asking=on===true;post({phonebox:'attention',on:asking})}};var asking=false,gestureUntil=0,gestureSent=-1e9;
-var markGesture=function(e){if(!isTrustedEvent(e))return;var now=performance.now();gestureUntil=now+10000;if(now-gestureSent>=500){gestureSent=now;post({phonebox:'gesture',lease:10000})}};
+var markGesture=function(e){if(!isTrustedEvent(e))return;var now=performance.now();gestureUntil=now+2000;if(now-gestureSent>=500){gestureSent=now;post({phonebox:'gesture',lease:2000})}};
 addEventListener('pointerdown',markGesture,{capture:true,passive:true});addEventListener('touchstart',markGesture,{capture:true,passive:true});addEventListener('keydown',markGesture,{capture:true});
 addEventListener('pointermove',function(e){if(e.buttons)markGesture(e)},{capture:true,passive:true});
 addEventListener('touchmove',function(e){if(e.touches&&e.touches.length)markGesture(e)},{capture:true,passive:true});
@@ -236,7 +236,7 @@ W.html = {
       // Only the prelude can send a valid gesture marker: its random frame token is removed from the DOM before
       // user-supplied HTML runs. A click elsewhere in the parent page is not a gesture inside this widget.
       if (m.phonebox === 'gesture' && e.source === frame.contentWindow && m.frame === token) {
-        gestureUntil = performance.now() + Math.max(0, Math.min(10000, Number(m.lease) || 0));
+        gestureUntil = performance.now() + Math.max(0, Math.min(2000, Number(m.lease) || 0));
         return;
       }
       if (gone && !(m.phonebox === 'run' && 'value' in m)) return;
