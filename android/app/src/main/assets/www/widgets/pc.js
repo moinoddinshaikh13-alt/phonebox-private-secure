@@ -29,7 +29,7 @@ import { FRAME_GRACE, spectrumShown, watchSpectrum } from './spectrum.js';
 export const VALUE_GAP = 300;
 export const HTML_PRELUDE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">__PB_CSP__<style>:root{color-scheme:dark}html,body{margin:0;height:100%;background:transparent;color:#eef2f6;font-family:Roboto,"Segoe UI",system-ui,sans-serif;overflow:hidden}</style>
-<script id="phonebox-prelude">(function(){var token='__PB_FRAME__',parentPost=parent.postMessage.bind(parent),trustedDescriptor=Object.getOwnPropertyDescriptor(Event.prototype,'isTrusted'),isTrustedEvent=trustedDescriptor&&trustedDescriptor.get?Function.prototype.call.bind(trustedDescriptor.get):function(){return false},subs={},data={},vals=Object.create(null),last=0,post=function(m){m.frame=token;parentPost(m,'*')};window.phonebox={data:data,
+<script>(function(){var token='__PB_FRAME__',parentPost=parent.postMessage.bind(parent),trustedDescriptor=Object.getOwnPropertyDescriptor(Event.prototype,'isTrusted'),isTrustedEvent=trustedDescriptor&&trustedDescriptor.get?Function.prototype.call.bind(trustedDescriptor.get):function(){return false},subs={},data={},vals=Object.create(null),last=0,post=function(m){m.frame=token;parentPost(m,'*')};window.phonebox={data:data,
 on:function(k,f){(subs[k]=subs[k]||[]).push(f);if(data[k]!==undefined)try{f(data[k])}catch(e){console.error(e)}},
 run:function(id,v){if(performance.now()>gestureUntil)return;id=String(id);if(v===undefined||v===null){gestureUntil=0;return post({phonebox:'run',id:id})}v=Number(v);if(!isFinite(v))return;
 var now=performance.now(),q=vals[id]||(vals[id]={at:-1e9});q.v=v;q.asked=last=Math.max(performance.timeOrigin+now,last+0.001);if(q.timer)return;var wait=q.at+${VALUE_GAP}-now;
@@ -54,7 +54,7 @@ addEventListener('touchend',function(e){var s=sw,t=Date.now();sw=null;if(!s||e.c
 after(e,function(no){if(!no&&!s.no&&t-s.t<700&&Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy)*1.3)post({phonebox:'swipe',dir:dx<0?1:-1})})},{capture:true,passive:true});
 var navigationOrigins=__PB_ORIGINS__;addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;try{var u=new URL(a.href,location.href);if(!navigationOrigins.includes(u.origin))e.preventDefault()}catch(_){e.preventDefault()}},true);
 addEventListener('pagehide',function(){if(asking){asking=false;post({phonebox:'attention',on:false})}for(var id in vals){var q=vals[id];if(q.timer){clearTimeout(q.timer);q.timer=0;post({phonebox:'run',id:id,value:q.v,asked:q.asked})}}});
-addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});var self=document.currentScript||document.getElementById('phonebox-prelude');if(self){self.textContent='';self.remove()}})();<\/script>`;
+addEventListener('message',function(e){var m=e.data;if(e.source!==parent||!m||m.phonebox!=='data')return;data[m.kind]=m.value;(subs[m.kind]||[]).forEach(function(f){try{f(m.value)}catch(err){console.error(err)}})});var self=document.currentScript||document.scripts[0];if(self){self.textContent='';self.remove()}})();<\/script>`;
 export const HTML_KINDS = ['state', 'push', 'weather', 'work', 'quotas'];
 
  // A Custom HTML widget receives no data unless it asks for a category. A missing option is a legacy widget:
