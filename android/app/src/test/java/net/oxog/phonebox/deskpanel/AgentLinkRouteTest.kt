@@ -9,6 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import javax.crypto.spec.SecretKeySpec
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -23,13 +24,20 @@ class AgentLinkRouteTest {
         return context
     }
 
+    private fun testSecrets(context: Context): SecretPrefs {
+        val prefs = context.getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE)
+        val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+        return SecretPrefs(prefs, SecretKeyProvider { key })
+    }
+
     @Test
     fun directWifiStandbyIsReevaluatedAfterSwitchingFromUsb() {
         val modes = mutableListOf<String>()
         lateinit var link: AgentLink
-        link = AgentLink(pairedContext()) {
+        val context = pairedContext()
+        link = AgentLink(context, {
             modes.add(StandbyPolicy.modeForConnection("off", true, link.lastConnectedRoute, true))
-        }
+        }, testSecrets(context))
 
         link.recordRoute(AgentLink.Route.USB, "A")
         assertEquals(listOf("off"), modes)
@@ -52,9 +60,10 @@ class AgentLinkRouteTest {
     fun selectingAnOfflineComputerIgnoresThePreviousComputersUsbRoute() {
         val modes = mutableListOf<String>()
         lateinit var link: AgentLink
-        link = AgentLink(pairedContext()) {
+        val context = pairedContext()
+        link = AgentLink(context, {
             modes.add(StandbyPolicy.modeForConnection("off", true, link.lastConnectedRoute, true))
-        }
+        }, testSecrets(context))
 
         link.recordRoute(AgentLink.Route.USB, "A")
         link.recordRoute(AgentLink.Route.NONE)
