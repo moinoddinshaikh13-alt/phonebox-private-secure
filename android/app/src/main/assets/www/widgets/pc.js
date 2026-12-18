@@ -71,7 +71,7 @@ function htmlNetworkOrigins(values) {
     try {
       const url = new URL(value.trim());
       if (!['https:', 'http:', 'wss:', 'ws:'].includes(url.protocol)
-        || url.username || url.password || url.pathname !== '/' || url.search || url.hash || url.origin === 'null') continue;
+        || url.username || url.password || url.hostname.includes('*') || url.pathname !== '/' || url.search || url.hash || url.origin === 'null') continue;
       origins.add(url.origin);
     } catch (_) {}
   }
