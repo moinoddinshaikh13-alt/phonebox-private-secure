@@ -48,9 +48,9 @@ class AgentLinkRouteTest {
         val modes = mutableListOf<String>()
         lateinit var link: AgentLink
         val context = pairedContext()
-        link = AgentLink(context, {
+        link = AgentLink(context, testSecrets(context)) {
             modes.add(StandbyPolicy.modeForConnection("off", true, link.lastConnectedRoute, true))
-        }, testSecrets(context))
+        }
 
         link.recordRoute(AgentLink.Route.USB, "A")
         assertEquals(listOf("off"), modes)
