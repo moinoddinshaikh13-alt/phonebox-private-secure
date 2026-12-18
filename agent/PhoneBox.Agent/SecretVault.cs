@@ -104,7 +104,8 @@ internal sealed class SecretVault
     /// <summary>Encrypts every non-empty secret string before config.json or its backup is written.</summary>
     internal string ProtectConfig(string json)
     {
-        var root = JsonNode.Parse(json) as JsonObject ?? throw new JsonException("The settings root must be an object.");
+        var root = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })
+            as JsonObject ?? throw new JsonException("The settings root must be an object.");
         var pending = new List<(JsonObject Owner, string Property, string Path, string Value)>();
 
         void Visit(JsonObject? owner, string property, string path)
