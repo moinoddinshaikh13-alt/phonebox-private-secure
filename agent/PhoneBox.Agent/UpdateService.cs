@@ -300,8 +300,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <summary>What <see cref="PhoneApkFor"/> can give a phone app that asks to update itself (#1274).</summary>
     public enum PhoneApkState { None, Preparing, Failed, Ready }
 
-    // the APK last checked against its release's SHA256SUMS for a phone that updates itself, and its hash, which is
-    // checked again each time it is handed out
+    // the APK last checked against its release's SHA256SUMS and signed Sigstore provenance for a phone that updates
+    // itself, and its hash, which is checked again each time it is handed out
     private sealed record PhoneApk(string Version, string Path, string Sha256);
     private volatile PhoneApk? _phoneApk;
     private int _phoneApkFetching;
@@ -321,8 +321,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     internal static TimeSpan PhoneApkBackoff(int failures) => TimeSpan.FromMinutes(Math.Min(60, 2 << Math.Clamp(failures - 1, 0, 5)));
 
     /// <summary>
-    /// The latest release can be handed to a phone over the paired link: it has an APK and a SHA256SUMS file to check it
-    /// against. The panel makes its update notice tappable only then.
+    /// The latest release can be handed to a phone over the paired link: it has an APK, a SHA256SUMS file and a signed
+    /// provenance bundle. The panel makes its update notice tappable only then.
     /// </summary>
     public bool WifiApk => _latest is { Apk: not null, Sums: not null };
 
