@@ -1343,7 +1343,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             var digest = Sha256Hex(artifactPath);
             var bundles = ParseSigstoreBundles(await File.ReadAllTextAsync(bundlePath, ct));
             var policy = ProvenancePolicyFor(release.Repository);
-            VerificationException? lastFailure = null;
+            Exception? lastFailure = null;
             foreach (var bundle in bundles)
             {
                 var untrustedStatement = bundle.DsseEnvelope?.GetStatement();
@@ -1352,10 +1352,15 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
                 {
                     await using var artifact = File.OpenRead(artifactPath);
                     var result = await ProvenanceVerifier.Value.VerifyStreamAsync(artifact, bundle, policy, ct);
-                    if (result.Statement?.Type != "https://in-toto.io/Statement/v1"
-                        || result.Statement.PredicateType != "https://slsa.dev/provenance/v1"
-                        || !AttestationSubjectMatches(result.Statement, digest))
-                        throw new InvalidOperationException("The signed provenance does not attest this exact artifact as SLSA build provenance v1");
+                    var statement = result.Statement;
+                    if (statement is null
+                        || statement.Type != "https://in-toto.io/Statement/v1"
+                        || statement.PredicateType != "https://slsa.dev/provenance/v1"
+                        || !AttestationSubjectMatches(statement, digest))
+                    {
+                        lastFailure = new InvalidOperationException("The signed statement is not SLSA provenance v1 for this exact artifact");
+                        continue;
+                    }
                     log.LogInformation("verified Sigstore build provenance for {Asset} from {Repository}; signer {Signer}",
                         assetName, release.Repository, result.SignerIdentity?.SubjectAlternativeName);
                     return;
