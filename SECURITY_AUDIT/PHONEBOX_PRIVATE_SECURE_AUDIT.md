@@ -38,7 +38,7 @@
 | PB-04 | High | RTSP camera URL, including userinfo credentials, is passed to FFmpeg as a process argument | CameraFeeds.cs Arguments()/FfmpegRun.Start(); PRIVACY.md |
 | PB-05 | High | Updater verifies asset against SHA256SUMS from same release but inspected updater does not verify GitHub provenance or expected Authenticode publisher | UpdateService.cs VerifiedDownloadAsync; release.yml publishes provenance |
 | PB-06 | Medium by default; High if exposed | Local control port is unauthenticated by design; upstream warns against reverse-proxy exposure because it can expose settings/command control and undermine browser checks | SECURITY.md; RequestGate.cs; Lan.cs |
-| PB-07 | Medium | Android paired token and USB key/pin are stored in ordinary private SharedPreferences, not Android Keystore encryption | AgentLink.kt; UsbKey.kt |
+| PB-07 | Medium (remediation in PR #4; CI/device validation pending) | PR #4 encrypts the complete paired-PC JSON (including Wi-Fi tokens) and the USB key/certificate pin with AES-GCM. Android 6+ keeps the AES key in Android Keystore; Android 5.0/5.1 wraps a random AES key with an Android Keystore RSA key. Legacy plaintext values migrate on first read and are committed encrypted before being returned. | SecretPrefs.kt; AgentLink.kt; UsbKey.kt; SecretPrefsTest.kt |
 | PB-08 | Medium | Android broadly permits cleartext HTTP for user-configured local web pages | network_security_config.xml; pc.js webFrame() |
 | PB-09 | Medium | Privacy policy says 0.9.30 / 26 Nov 2026 while release 0.11.7 is 17 Dec and main has 59 later commits | PRIVACY.md; release tag/main comparison |
 | PB-10 | Medium | Windows Authenticode signing is conditional on SIGNPATH_SIGNING_POLICY; updater does not enforce publisher verification | .github/workflows/release.yml |
@@ -67,7 +67,7 @@ Severity means potential impact and exposure, not evidence of exploitation.
 
 ### Phase B — Secrets and credentials
 6. Windows DPAPI CurrentUser secret vault and safe migration from existing config.
-7. Android Keystore encryption for paired Wi-Fi tokens and USB key; safe migration.
+7. PR #4 implements Android Keystore-backed AES-GCM for paired Wi-Fi tokens and USB key/certificate pin, with a wrapped-key fallback for API 21–22 and first-read migration. CI and physical API 21/22 plus modern Android validation remain.
 8. macOS Keychain and Linux Secret Service (or explicit secure fallback warning).
 9. Remove RTSP credentials from FFmpeg arguments using credential-safe relay/in-process transport; redact logs/diagnostics.
 
