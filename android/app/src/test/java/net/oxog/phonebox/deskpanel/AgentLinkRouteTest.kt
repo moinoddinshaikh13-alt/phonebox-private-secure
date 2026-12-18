@@ -17,8 +17,8 @@ class AgentLinkRouteTest {
     private fun pairedContext(): Context {
         val context = RuntimeEnvironment.getApplication()
         val computers = JSONArray()
-            .put(AgentLink.Pc("A", "A", emptyList(), 8766, "").json())
-            .put(AgentLink.Pc("B", "B", emptyList(), 8766, "").json())
+            .put(AgentLink.Pc("A", "A", emptyList(), 8766, "wifi-token-A").json())
+            .put(AgentLink.Pc("B", "B", emptyList(), 8766, "wifi-token-B").json())
         context.getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE).edit()
             .putString("pcs", computers.toString()).putString("active", "A").apply()
         return context
@@ -28,6 +28,18 @@ class AgentLinkRouteTest {
         val prefs = context.getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE)
         val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
         return SecretPrefs(prefs, SecretKeyProvider { key })
+    }
+
+    @Test
+    fun loadingLegacyPairingsEncryptsTheStoredTokenJson() {
+        val context = pairedContext()
+        AgentLink(context, secretPrefsOverride = testSecrets(context))
+        val stored = context.getSharedPreferences(AgentLink.PAIRING_PREFS, Context.MODE_PRIVATE)
+            .getString("pcs", null)!!
+
+        assertTrue(stored.startsWith(SecretPrefs.PREFIX))
+        assertFalse(stored.contains("wifi-token-A"))
+        assertFalse(stored.contains("wifi-token-B"))
     }
 
     @Test
