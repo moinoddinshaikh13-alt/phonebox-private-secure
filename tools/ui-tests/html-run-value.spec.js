@@ -57,7 +57,6 @@ test('Custom HTML network requests are denied by default and allowed only for an
   expect(blocked).toBe('blocked');
   expect(blockedRequests).toBe(0);
 
-  await page.goto('about:blank');
   const allowedFrame = await open(page, { allowedNetworkHosts: ['https://api.example.test'] });
   const allowed = await allowedFrame.evaluate(async () => (await fetch('https://api.example.test/data')).json());
   expect(allowed).toEqual({ ok: true });
