@@ -37,7 +37,8 @@ internal class SecretPrefs(
     private val keyProvider: SecretKeyProvider,
 ) {
     companion object {
-        const val PREFIX = "phonebox-secret:v1:"
+        const val PREFIX = "phonebox-secret:v2:"
+        private const val LEGACY_PREFIX = "phonebox-secret:v1:"
         private const val TAG = "PhoneBox.SecretPrefs"
     }
 
@@ -46,16 +47,30 @@ internal class SecretPrefs(
         val stored = prefs.getString(key, null) ?: return defaultValue
         if (stored.startsWith(PREFIX)) {
             return try {
-                decrypt(stored)
+                decrypt(stored, key, bindKey = true)
             } catch (error: Exception) {
                 Log.e(TAG, "Unable to decrypt preference '$key'; value was preserved", error)
+                null
+            }
+        }
+        if (stored.startsWith(LEGACY_PREFIX)) {
+            // Development builds that used v1 ciphertext did not bind it to the preference name. Upgrade it in place.
+            return try {
+                val plain = decrypt(stored, key, bindKey = false)
+                val encrypted = encode(key, plain)
+                if (!prefs.edit().putString(key, encrypted).commit()) {
+                    Log.e(TAG, "Unable to upgrade encrypted preference '$key'")
+                    null
+                } else plain
+            } catch (error: Exception) {
+                Log.e(TAG, "Unable to upgrade encrypted preference '$key'; value was preserved", error)
                 null
             }
         }
 
         // Legacy plaintext migration. Commit before returning so a process death cannot leave a partially migrated value.
         return try {
-            val encrypted = encode(stored)
+            val encrypted = encode(key, stored)
             if (!prefs.edit().putString(key, encrypted).commit()) {
                 Log.e(TAG, "Unable to persist encrypted preference '$key'")
                 null
@@ -70,7 +85,7 @@ internal class SecretPrefs(
     fun putString(key: String, value: String?): Boolean {
         return try {
             val edit = prefs.edit()
-            if (value == null) edit.remove(key) else edit.putString(key, encode(value))
+            if (value == null) edit.remove(key) else edit.putString(key, encode(key, value))
             edit.commit()
         } catch (error: Exception) {
             Log.e(TAG, "Unable to persist encrypted preference '$key'", error)
@@ -80,9 +95,10 @@ internal class SecretPrefs(
 
     /** Encode without writing, for callers that must update multiple preferences atomically. */
     @Synchronized
-    fun encode(value: String): String {
+    fun encode(key: String, value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreate())
+        cipher.updateAAD(key.toByteArray(Charsets.UTF_8))
         val iv = cipher.iv ?: throw IllegalStateException("Android Keystore did not return a GCM IV")
         val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         val payload = ByteArray(iv.size + ciphertext.size)
@@ -91,13 +107,15 @@ internal class SecretPrefs(
         return PREFIX + Base64.encodeToString(payload, Base64.NO_WRAP)
     }
 
-    private fun decrypt(value: String): String {
-        val payload = Base64.decode(value.substring(PREFIX.length), Base64.NO_WRAP)
+    private fun decrypt(value: String, key: String, bindKey: Boolean): String {
+        val prefix = if (bindKey) PREFIX else LEGACY_PREFIX
+        val payload = Base64.decode(value.substring(prefix.length), Base64.NO_WRAP)
         if (payload.size <= 12) throw IllegalStateException("Encrypted preference is truncated")
         val iv = payload.copyOfRange(0, 12)
         val ciphertext = payload.copyOfRange(12, payload.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, keyProvider.getOrCreate(), GCMParameterSpec(128, iv))
+        if (bindKey) cipher.updateAAD(key.toByteArray(Charsets.UTF_8))
         return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
     }
 }
