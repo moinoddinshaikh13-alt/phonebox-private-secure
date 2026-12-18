@@ -165,7 +165,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         var identity = policy.CertificateIdentity!;
         Assert.Equal("https://token.actions.githubusercontent.com", identity.Issuer);
         Assert.Equal(
-            @"(?i)^https://github\\.com/ersinkoc/phonebox/\\.github/workflows/release\\.yml@refs/heads/main$",
+            @"(?i)^https://github\.com/ersinkoc/phonebox/\.github/workflows/release\.yml@refs/heads/main$",
             identity.SubjectAlternativeNamePattern);
         Assert.Equal("https://github.com/ersinkoc/phonebox", identity.Extensions!.SourceRepositoryUri);
         Assert.Equal("refs/heads/main", identity.Extensions.SourceRepositoryRef);
