@@ -38,8 +38,8 @@ import javax.net.ssl.X509TrustManager
  */
 class AgentLink internal constructor(
     private val context: Context,
-    private val onConnectedRouteChanged: () -> Unit = {},
     secretPrefsOverride: SecretPrefs? = null,
+    private val onConnectedRouteChanged: () -> Unit = {},
 ) {
 
     /** [transportUnknown]: the request may or may not have reached the computer (a POST whose write or answer was cut). */
