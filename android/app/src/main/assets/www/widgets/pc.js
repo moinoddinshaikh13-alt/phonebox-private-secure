@@ -94,7 +94,6 @@ function customHtmlCsp(origins) {
     "frame-src " + frames,
     "form-action 'none'",
     "worker-src 'none'",
-    "navigate-to 'none'",
   ].join('; ');
   return '<meta http-equiv="Content-Security-Policy" content="' + policy + '">';
 }
