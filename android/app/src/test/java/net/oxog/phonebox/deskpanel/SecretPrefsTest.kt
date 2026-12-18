@@ -66,6 +66,18 @@ class SecretPrefsTest {
     }
 
     @Test
+    fun androidKeystoreProviderCanRoundTripASecret() {
+        val context = RuntimeEnvironment.getApplication()
+        val backing = context.getSharedPreferences("android-keystore-secret-test-${UUID.randomUUID()}", Context.MODE_PRIVATE)
+        val provider = AndroidKeyStoreSecretKeyProvider(context, backing, "test-${UUID.randomUUID()}")
+        val encrypted = SecretPrefs(backing, provider)
+
+        assertTrue(encrypted.putString("token", "keystore-protected"))
+        assertEquals("keystore-protected", encrypted.getString("token"))
+        assertTrue(backing.getString("token", null)!!.startsWith(SecretPrefs.PREFIX))
+    }
+
+    @Test
     fun nullRemovesTheStoredSecret() {
         val backing = prefs()
         val encrypted = secrets(backing)
