@@ -119,6 +119,13 @@ test('the parent bridge requires a trusted gesture inside the widget and uses th
   expect(await paths(page)).toEqual(['/agent/api/widget/html-test/h0/run/seek']);
 });
 
+test('one trusted gesture authorizes only one discrete shortcut call', async ({ page }) => {
+  const frame = await open(page, { activate: false });
+  await frame.locator('#gesture').click();
+  await frame.evaluate(() => { phonebox.run('seek'); phonebox.run('seek'); });
+  await expect.poll(() => runs(page)).toEqual(['seek 200']);
+});
+
 test('the private prelude removes its frame-token script before custom HTML runs', async ({ page }) => {
   const frame = await open(page, { activate: false });
   expect(await frame.evaluate(() => document.getElementById('phonebox-prelude'))).toBeNull();
