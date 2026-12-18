@@ -53,6 +53,38 @@ class SecretPrefsTest {
     }
 
     @Test
+    fun ciphertextCannotBeMovedBetweenPreferenceNames() {
+        val backing = prefs()
+        val encrypted = secrets(backing)
+        assertTrue(encrypted.putString("token", "token secret"))
+        assertTrue(encrypted.putString("key", "usb secret"))
+        val token = backing.getString("token", null)
+        val key = backing.getString("key", null)
+        assertTrue(backing.edit().putString("token", key).putString("key", token).commit())
+
+        assertNull(encrypted.getString("token"))
+        assertEquals(key, backing.getString("token", null))
+    }
+
+    @Test
+    fun v1CiphertextIsUpgradedToPreferenceBoundV2() {
+        val backing = prefs()
+        val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal("legacy encrypted value".toByteArray(Charsets.UTF_8))
+        val payload = ByteArray(iv.size + ciphertext.size)
+        System.arraycopy(iv, 0, payload, 0, iv.size)
+        System.arraycopy(ciphertext, 0, payload, iv.size, ciphertext.size)
+        val legacy = "phonebox-secret:v1:" + android.util.Base64.encodeToString(payload, android.util.Base64.NO_WRAP)
+        assertTrue(backing.edit().putString("token", legacy).commit())
+
+        assertEquals("legacy encrypted value", secrets(backing).getString("token"))
+        assertTrue(backing.getString("token", null)!!.startsWith(SecretPrefs.PREFIX))
+    }
+
+    @Test
     fun authenticationFailureNeverFallsBackToCiphertextAsPlaintext() {
         val backing = prefs()
         val encrypted = secrets(backing)
