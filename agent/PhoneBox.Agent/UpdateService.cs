@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Sigstore;
 
 namespace PhoneBox.Agent;
 
@@ -27,6 +28,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     internal string DownloadsDir { get; init; } = Downloads;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(5) };
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private static readonly Lazy<SigstoreVerifier> ProvenanceVerifier = new(() => new SigstoreVerifier());
+    internal Func<Release, string, string, CancellationToken, Task>? ProvenanceVerifierOverride { get; init; }
 
     private Release? _latest;
     private long? _lastCheck;
@@ -154,7 +157,13 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             foreach (var a in r.GetProperty("assets").EnumerateArray())
                 if (a.GetProperty("browser_download_url").GetString() is { } url && a.TryGetProperty("url", out var api) && api.GetString() is { } apiUrl)
                     _apiUrls[url] = apiUrl;
-            _latest = SelectAssets(r, AppPaths.Rid);
+            var selected = SelectAssets(r, AppPaths.Rid, repo);
+            if (selected.Attestation is null)
+            {
+                _latest = null;
+                throw new InvalidOperationException($"release {selected.Version} has no signed provenance bundle; updates from this release are disabled");
+            }
+            _latest = selected;
             _lastCheck = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _error = null;
             _state = "idle";
@@ -246,7 +255,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             _state = "installing the phone app";
             if (_latest is null) { await CheckCoreAsync(ct); _state = "installing the phone app"; } // not CheckAsync: this method already holds the gate
             if (_latest?.Apk is null) return "could not find the phone app in the GitHub releases";
-            var apk = await VerifiedDownloadAsync(_latest.Apk, $"PhoneBox-{_latest.Version}.apk", ct);
+            var apk = await VerifiedDownloadAsync(_latest.Apk, $"PhoneBox-{_latest.Version}.apk", ct, requireSums: true);
             var adbExe = AdbReverse.FindAdb(cfg.Get().AdbPath) ?? throw new InvalidOperationException("adb not found");
             var failed = new List<string>();
             var attempted = false;
@@ -291,8 +300,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <summary>What <see cref="PhoneApkFor"/> can give a phone app that asks to update itself (#1274).</summary>
     public enum PhoneApkState { None, Preparing, Failed, Ready }
 
-    // the APK last checked against its release's SHA256SUMS for a phone that updates itself, and its hash, which is
-    // checked again each time it is handed out
+    // the APK last checked against its release's SHA256SUMS and signed Sigstore provenance for a phone that updates
+    // itself, and its hash, which is checked again each time it is handed out
     private sealed record PhoneApk(string Version, string Path, string Sha256);
     private volatile PhoneApk? _phoneApk;
     private int _phoneApkFetching;
@@ -312,8 +321,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     internal static TimeSpan PhoneApkBackoff(int failures) => TimeSpan.FromMinutes(Math.Min(60, 2 << Math.Clamp(failures - 1, 0, 5)));
 
     /// <summary>
-    /// The latest release can be handed to a phone over the paired link: it has an APK and a SHA256SUMS file to check it
-    /// against. The panel makes its update notice tappable only then.
+    /// The latest release can be handed to a phone over the paired link: it has an APK, a SHA256SUMS file and a signed
+    /// provenance bundle. The panel makes its update notice tappable only then.
     /// </summary>
     public bool WifiApk => _latest is { Apk: not null, Sums: not null };
 
@@ -427,7 +436,7 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         // decided before the download: a phone that already has the new app can report it while the APK downloads,
         // and must not turn this into a retry that skips the phones that never got it
         var appCurrent = AppVersion is not null && !Newer(_latest!.Version, AppVersion);
-        var apk = await VerifiedDownloadAsync(_latest!.Apk!, $"PhoneBox-{_latest.Version}.apk", ct);
+        var apk = await VerifiedDownloadAsync(_latest!.Apk!, $"PhoneBox-{_latest.Version}.apk", ct, requireSums: true);
         var adbExe = AdbReverse.FindAdb(cfg.Get().AdbPath) ?? throw new InvalidOperationException("adb not found");
         var connected = adb.Devices.Split(", ", StringSplitOptions.RemoveEmptyEntries);
         var retry = _phoneRetryFor == _latest.Version ? _phoneRetry : [];
@@ -1042,15 +1051,19 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         return result.Output + result.Error;
     }
 
-    internal sealed record Release(string Version, string? Url, string? Apk, string? AgentZip, string? Sums, string? AgentDmg = null);
+    internal sealed record Release(string Version, string? Url, string? Apk, string? AgentZip, string? Sums,
+        string? AgentDmg = null, string? Attestation = null, string Repository = "ersinkoc/phonebox");
 
     /// <summary>
-    /// The phone app, this machine's agent zip and disk image and the checksum file of a GitHub release
-    /// (PhoneBox-&lt;v&gt;.apk, PhoneBoxAgent-&lt;v&gt;-&lt;rid&gt;.zip, PhoneBox-&lt;v&gt;-&lt;rid&gt;.dmg, SHA256SUMS-&lt;v&gt;.txt, as release.yml names them).
+    /// The phone app, this machine's agent zip and disk image, checksum file and Sigstore provenance bundle of a GitHub
+    /// release (PhoneBox-&lt;v&gt;.apk, PhoneBoxAgent-&lt;v&gt;-&lt;rid&gt;.zip, PhoneBox-&lt;v&gt;-&lt;rid&gt;.dmg,
+    /// SHA256SUMS-&lt;v&gt;.txt and PhoneBox-&lt;v&gt;.intoto.jsonl, as release.yml names them).
     /// </summary>
-    internal static Release SelectAssets(JsonElement release, string rid)
+    internal static Release SelectAssets(JsonElement release, string rid, string repository = "ersinkoc/phonebox")
     {
-        string? apk = null, zip = null, sums = null, dmg = null;
+        string? apk = null, zip = null, sums = null, dmg = null, attestation = null;
+        var tag = release.GetProperty("tag_name").GetString() ?? "";
+        var version = tag.TrimStart('v', 'V');
         foreach (var a in release.GetProperty("assets").EnumerateArray())
         {
             var name = a.GetProperty("name").GetString() ?? "";
@@ -1058,10 +1071,10 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
             if (name.StartsWith("PhoneBox-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)) apk = url;
             if (name.StartsWith("PhoneBoxAgent-", StringComparison.OrdinalIgnoreCase) && name.EndsWith($"-{rid}.zip", StringComparison.OrdinalIgnoreCase)) zip = url;
             if (name.StartsWith("PhoneBox-", StringComparison.OrdinalIgnoreCase) && name.EndsWith($"-{rid}.dmg", StringComparison.OrdinalIgnoreCase)) dmg = url;
-            if (name.StartsWith("SHA256SUMS-", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) sums = url;
+            if (name.Equals($"SHA256SUMS-{version}.txt", StringComparison.OrdinalIgnoreCase)) sums = url;
+            if (name.Equals($"PhoneBox-{version}.intoto.jsonl", StringComparison.OrdinalIgnoreCase)) attestation = url;
         }
-        var tag = release.GetProperty("tag_name").GetString() ?? "";
-        return new Release(tag.TrimStart('v', 'V'), release.GetProperty("html_url").GetString(), apk, zip, sums, dmg);
+        return new Release(version, release.GetProperty("html_url").GetString(), apk, zip, sums, dmg, attestation, repository);
     }
 
     /// <summary>
@@ -1244,32 +1257,175 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// <param name="requireSums">Refuse an asset of a release without a checksum file instead of installing it unchecked (an app update replaces a signed app, so it never goes unchecked).</param>
     private async Task<string> VerifiedDownloadAsync(string url, string localName, CancellationToken ct, bool requireSums = false)
     {
-        var release = _latest!;
+        var release = _latest ?? throw new InvalidOperationException("No release has been selected");
+        if (release.Attestation is null)
+            throw new InvalidOperationException($"release {release.Version} has no signed provenance bundle; {localName} was not installed");
+
         if (release.Sums is null && requireSums)
             throw new InvalidOperationException($"release {release.Version} has no SHA256SUMS file, so {localName} cannot be checked and the update was not installed");
-        if (release.Sums is null)
+        if (release.Sums is not null)
         {
-            log.LogWarning("release {Version} has no SHA256SUMS file; {Name} is installed without a checksum check", release.Version, localName);
-            return await DownloadAsync(url, localName, ct);
+            var sumsName = AssetName(release.Sums);
+            string? expected = null;
+            for (var attempt = 0; attempt < 2 && expected is null; attempt++)
+            {
+                var sumsPath = await DownloadAsync(release.Sums, sumsName, ct);
+                expected = ExpectedSha256(await File.ReadAllTextAsync(sumsPath, ct), AssetName(url));
+                if (expected is null) File.Delete(sumsPath); // not a listing, or an older copy: fetch it again
+            }
+            if (expected is null)
+            {
+                if (requireSums) throw new InvalidOperationException($"{AssetName(url)} is not listed in {sumsName}; the update was not installed");
+                log.LogWarning("{Name} is not listed in {Sums}; signed provenance will still be required", AssetName(url), sumsName);
+            }
+            else
+            {
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    var path = await DownloadAsync(url, localName, ct);
+                    if (HashMatches(path, expected))
+                    {
+                        try
+                        {
+                            await VerifyProvenanceAsync(release, AssetName(url), path, ct);
+                            return path;
+                        }
+                        catch
+                        {
+                            DeleteQuietly(path); // an artifact is never left ready for installation until provenance passes
+                            throw;
+                        }
+                    }
+                    File.Delete(path); // never reuse a copy that does not match
+                    log.LogWarning("{Name} does not match the release checksum; downloading it again", AssetName(url));
+                }
+                throw new InvalidOperationException($"{AssetName(url)} does not match the release checksum; the update was not installed");
+            }
         }
-        var asset = AssetName(url);
-        var sumsName = AssetName(release.Sums);
-        string? expected = null;
-        for (var attempt = 0; attempt < 2 && expected is null; attempt++)
+
+        // Older releases without a checksum listing are still accepted only when the signed provenance proves the exact
+        // downloaded bytes. This is not an unchecked-update fallback.
+        var downloaded = await DownloadAsync(url, localName, ct);
+        try
         {
-            var sumsPath = await DownloadAsync(release.Sums, sumsName, ct);
-            expected = ExpectedSha256(await File.ReadAllTextAsync(sumsPath, ct), asset);
-            if (expected is null) File.Delete(sumsPath); // not a listing, or an older copy: fetch it again
+            await VerifyProvenanceAsync(release, AssetName(url), downloaded, ct);
+            return downloaded;
         }
-        if (expected is null) throw new InvalidOperationException($"{asset} is not listed in {sumsName}; the update was not installed");
-        for (var attempt = 0; attempt < 2; attempt++)
+        catch
         {
-            var path = await DownloadAsync(url, localName, ct);
-            if (HashMatches(path, expected)) return path;
-            File.Delete(path); // never reuse a copy that does not match
-            log.LogWarning("{Name} does not match the release checksum; downloading it again", asset);
+            DeleteQuietly(downloaded);
+            throw;
         }
-        throw new InvalidOperationException($"{asset} does not match the release checksum; the update was not installed");
+    }
+
+    private static void DeleteQuietly(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private async Task VerifyProvenanceAsync(Release release, string assetName, string artifactPath, CancellationToken ct)
+    {
+        var bundleUrl = release.Attestation ?? throw new InvalidOperationException("The release has no signed provenance bundle");
+        var bundleName = AssetName(bundleUrl);
+        var bundlePath = await DownloadAsync(bundleUrl, bundleName, ct);
+        try
+        {
+            if (ProvenanceVerifierOverride is { } testVerifier)
+            {
+                await testVerifier(release, assetName, artifactPath, ct);
+                return;
+            }
+            if (new FileInfo(bundlePath).Length is <= 0 or > 5 * 1024 * 1024)
+                throw new InvalidOperationException("The release provenance bundle is empty or exceeds the 5 MiB safety limit");
+
+            var digest = Sha256Hex(artifactPath);
+            var bundles = ParseSigstoreBundles(await File.ReadAllTextAsync(bundlePath, ct));
+            var policy = ProvenancePolicyFor(release.Repository);
+            Exception? lastFailure = null;
+            foreach (var bundle in bundles)
+            {
+                var untrustedStatement = bundle.DsseEnvelope?.GetStatement();
+                if (!AttestationSubjectMatches(untrustedStatement, digest)) continue;
+                try
+                {
+                    // Sigstore authenticates the DSSE statement; explicitly bind that signed statement to the
+                    // downloaded bytes because DSSE verification alone does not compare the in-toto subject digest.
+                    var result = await ProvenanceVerifier.Value.VerifyDigestAsync(
+                        Convert.FromHexString(digest), HashAlgorithmType.Sha256, bundle, policy, ct);
+                    var statement = result.Statement;
+                    if (statement is null
+                        || statement.Type != "https://in-toto.io/Statement/v1"
+                        || statement.PredicateType != "https://slsa.dev/provenance/v1"
+                        || !AttestationSubjectMatches(statement, digest))
+                    {
+                        lastFailure = new InvalidOperationException("The signed statement is not SLSA provenance v1 for this exact artifact");
+                        continue;
+                    }
+                    log.LogInformation("verified Sigstore build provenance for {Asset} from {Repository}; signer {Signer}",
+                        assetName, release.Repository, result.SignerIdentity?.SubjectAlternativeName);
+                    return;
+                }
+                catch (VerificationException ex) { lastFailure = ex; }
+            }
+            throw new InvalidOperationException(
+                $"No valid GitHub Actions release.yml provenance attests the exact SHA-256 of {assetName} for {release.Repository}"
+                + (lastFailure is null ? "" : ": " + lastFailure.Message), lastFailure);
+        }
+        catch
+        {
+            DeleteQuietly(bundlePath);
+            throw;
+        }
+    }
+
+    internal static VerificationPolicy ProvenancePolicyFor(string repository)
+    {
+        var parts = repository.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2 || parts.Any(p => !System.Text.RegularExpressions.Regex.IsMatch(p, @"^[A-Za-z0-9_.-]+$")))
+            throw new InvalidOperationException("The update repository must be an owner/repository pair");
+        var owner = parts[0].ToLowerInvariant();
+        var name = parts[1].ToLowerInvariant();
+        return new VerificationPolicy
+        {
+            RequireTransparencyLog = true,
+            RequireSignedCertificateTimestamps = true,
+            CertificateIdentity = new CertificateIdentity
+            {
+                Issuer = "https://token.actions.githubusercontent.com",
+                SubjectAlternativeNamePattern = $@"(?i)^https://github\.com/{System.Text.RegularExpressions.Regex.Escape(owner)}/{System.Text.RegularExpressions.Regex.Escape(name)}/\.github/workflows/release\.yml@refs/heads/main$",
+                Extensions = new CertificateExtensionPolicy
+                {
+                    SourceRepositoryUri = $"https://github.com/{owner}/{name}",
+                    SourceRepositoryRef = "refs/heads/main",
+                    RunnerEnvironment = "github-hosted"
+                }
+            }
+        };
+    }
+
+    internal static bool AttestationSubjectMatches(InTotoStatement? statement, string sha256) =>
+        statement?.Subject.Any(subject => subject.Digest.TryGetValue("sha256", out var digest)
+            && string.Equals(digest, sha256, StringComparison.OrdinalIgnoreCase)) == true;
+
+    internal static string Sha256Hex(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+
+    private static IReadOnlyList<SigstoreBundle> ParseSigstoreBundles(string jsonl)
+    {
+        try { return [SigstoreBundle.Deserialize(jsonl)]; }
+        catch (JsonException)
+        {
+            var bundles = new List<SigstoreBundle>();
+            foreach (var line in jsonl.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                bundles.Add(SigstoreBundle.Deserialize(line));
+            if (bundles.Count == 0) throw new InvalidOperationException("The release provenance bundle contains no Sigstore statements");
+            return bundles;
+        }
     }
 }
 

@@ -37,12 +37,12 @@
 | PB-02 | High (implemented in PR #2; CI validation pending) | Custom HTML could invoke configured shortcut IDs without a user gesture or widget-specific grant. PR #2 now requires a trusted pointer/key event inside the exact frame: the private prelude sends a frame-token-authenticated gesture lease, removes its token-bearing script from the DOM before custom HTML runs, and consumes a gesture after one discrete run. The parent also checks transient activation where supported; the agent enforces a per-page/per-widget/Smart Stack child allow-list. | pc.js HTML_PRELUDE/message handler; Program.cs /api/widget/{pageId}/{widgetId}/run/{id}; WidgetShortcutPolicy.cs; WidgetShortcutPolicyTests.cs; html-run-value.spec.js |
 | PB-03 | High (implemented in draft PR #5; CI/platform validation pending) | Config secrets now use AES-256-GCM with field-bound authentication and OS-backed master-key storage (Windows DPAPI CurrentUser, macOS Keychain, Linux Secret Service; documented owner-only file fallback if Secret Service is unavailable). Legacy plaintext config migrates on load; backups are re-protected, including timestamp-preserving external edits. Fail-closed behavior blocks settings writes and pairing when ciphertext cannot be unlocked. | SecretVault.cs; PlatformSecretKeyStore.cs; Config.cs; Program.cs; SecretVaultTests.cs |
 | PB-04 | High (implemented in draft PR #3; CI still running) | RTSP input is delivered to FFmpeg through redirected standard input/concat manifest rather than command-line arguments; credential-bearing URLs are masked in diagnostics. Windows ARM64 currently has one unrelated WorkBuddyHistory pagination test failure; all other completed platform jobs observed so far passed. | CameraFeeds.cs; CameraFeedsTests.cs; PRIVACY.md |
-| PB-05 | High | Updater verifies asset against SHA256SUMS from same release but inspected updater does not verify GitHub provenance or expected Authenticode publisher | UpdateService.cs VerifiedDownloadAsync; release.yml publishes provenance |
+| PB-05 | High (implemented on branch security/update-provenance; CI pending) | Updater now requires a Sigstore bundle, verifies GitHub Actions identity for the configured repository's exact .github/workflows/release.yml on refs/heads/main, validates the SLSA provenance statement and matches the downloaded artifact's SHA-256 to its signed subject. Missing or invalid provenance fails closed; SHA256SUMS remains supplementary. | UpdateService.cs; Sigstore 1.1.1; release.yml; UpdateChecksumTests.cs |
 | PB-06 | Medium by default; High if exposed | Local control port is unauthenticated by design; upstream warns against reverse-proxy exposure because it can expose settings/command control and undermine browser checks | SECURITY.md; RequestGate.cs; Lan.cs |
-| PB-07 | Medium (implemented in draft PR #4; CI pending) | Pairing tokens, USB key and certificate pin are encrypted in SharedPreferences with Android Keystore-backed keys. An unreadable existing USB key now fails closed instead of silently rotating and stranding the pairing. Physical Android device/upgrade tests remain outstanding. | SecretPrefs.kt; AgentLink.kt; UsbKey.kt; SecretPrefsTest.kt |
+| PB-07 | Medium (implemented in draft PR #4; CI pending) | Pairing tokens, USB key and certificate pin use Android Keystore-backed AES-GCM encryption with preference-name AAD; legacy plaintext and draft v1 ciphertext migrate to v2. An unreadable existing key/pairing fails closed and is never silently rotated or overwritten. Physical Android device/upgrade tests remain outstanding. | SecretPrefs.kt; AgentLink.kt; UsbKey.kt; SecretPrefsTest.kt; AgentLinkRouteTest.kt |
 | PB-08 | Medium | Android broadly permits cleartext HTTP for user-configured local web pages | network_security_config.xml; pc.js webFrame() |
 | PB-09 | Medium | Privacy policy says 0.9.30 / 26 Nov 2026 while release 0.11.7 is 17 Dec and main has 59 later commits | PRIVACY.md; release tag/main comparison |
-| PB-10 | Medium | Windows Authenticode signing is conditional on SIGNPATH_SIGNING_POLICY; updater does not enforce publisher verification | .github/workflows/release.yml |
+| PB-10 | Medium (open; external signing identity required) | Windows Authenticode signing remains conditional on SIGNPATH_SIGNING_POLICY and the updater has no pinned release-publisher certificate identity. PB-05 now enforces signed GitHub Actions provenance, but this does not prove an Authenticode signature exists; publisher pinning remains pending an official stable certificate/fingerprint. | .github/workflows/release.yml; SECURITY.md; UpdateService.cs |
 | PB-11 | Informational | Antivirus/Play Protect reports exist; available evidence establishes neither malware nor independent cleanliness | Upstream issue #1186 and maintainer comment |
 
 Severity means potential impact and exposure, not evidence of exploitation.
@@ -55,7 +55,7 @@ Severity means potential impact and exposure, not evidence of exploitation.
 - Plugin package path/file/size validation and approval hash checking.
 - Release workflow actions pinned by SHA and GitHub provenance generation.
 - Command runner timeout, process-tree kill and bounded output.
-- Settings API write-only secret redaction, while recognizing stored secrets remain plaintext.
+- Settings API write-only secret redaction; draft PR #5 encrypts stored config secrets with OS-backed key storage, pending CI/platform validation.
 
 ## Remediation order
 
@@ -73,8 +73,8 @@ Severity means potential impact and exposure, not evidence of exploitation.
 9. Remove RTSP credentials from FFmpeg arguments using credential-safe relay/in-process transport; redact logs/diagnostics.
 
 ### Phase C — Update trust and transparency
-10. Verify GitHub build attestations against expected repository/workflow before installation.
-11. Require trusted Windows Authenticode signing for official releases and verify publisher in updater.
+10. Verify GitHub build attestations against the exact configured repository/workflow and the downloaded artifact digest before installation (implemented on security/update-provenance; CI pending).
+11. Require trusted Windows Authenticode signing for official releases and pin the publisher in the updater (still open pending an official stable certificate/fingerprint).
 12. Explain/offer per-widget insecure HTTP consent; retain necessary local dashboard compatibility.
 13. Regenerate privacy/data-flow inventory from current source; add CI consistency checks.
 
@@ -103,9 +103,10 @@ Severity means potential impact and exposure, not evidence of exploitation.
 ### Updates
 - Corrupt asset rejected.
 - Changed asset plus changed checksum without provenance rejected.
-- Wrong repository/workflow attestation rejected.
-- Valid expected release accepted.
-- Missing/untrusted Windows publisher rejected.
+- Missing, malformed, wrong-repository, wrong-workflow or wrong-ref provenance rejected.
+- A valid SLSA statement whose subject digest does not match the downloaded bytes is rejected.
+- Valid expected release accepted only after Sigstore signature, transparency log, identity and subject-digest checks.
+- Windows Authenticode publisher rejection remains pending until the trusted release certificate identity is published.
 
 ### Network and regression
 - Local port stays loopback-only.
@@ -124,7 +125,7 @@ For each integration record destination, data categories, trigger/interval, loca
 - Source-based audit of selected security-critical paths and policy sections; not a formal penetration test.
 - AV reports examined but no binaries independently detonated or reverse engineered.
 - No Windows 11 or handset runtime tests performed here.
-- PR #2 contains the PB-01/PB-02 source remediations and regression tests; it remains open pending full CI. PR #3 contains PB-04 RTSP credential transport, PR #4 contains PB-07 Android Keystore storage, and PR #5 contains PB-03 config-vault encryption. All are draft/open; none is considered complete or merged until CI and source review pass. Physical Android and desktop runtime checks are still outstanding.
+- PR #2 contains the PB-01/PB-02 source remediations and regression tests; it remains open pending full CI. PR #3 contains PB-04 RTSP credential transport, PR #4 contains PB-07 Android Keystore storage, and PR #5 contains PB-03 config-vault encryption. Branch security/update-provenance contains the PB-05 updater attestation enforcement. All are draft/open or branch-only; none is considered complete or merged until CI and source review pass. Physical Android and desktop runtime checks are still outstanding.
 - No Windows 11 or Android handset runtime test has been run; physical-device validation remains outstanding.
 
 

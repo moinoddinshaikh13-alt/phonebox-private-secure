@@ -291,3 +291,21 @@ backlit (the looks of the Synced lyrics widget's Lyric style are adapted from it
 https://github.com/VedSoni-dev/backlit
 MIT License, Copyright (c) 2026 VedSoni-dev
 (the same MIT terms as in the NAudio entry above)
+
+
+--------------------------------------------------------------------------------
+
+Sigstore 1.1.1
+https://github.com/mitchdenny/sigstore-dotnet
+MIT License, Copyright (c) Mitch Denny
+(the same MIT terms as in the NAudio entry above)
+
+Tuf 1.1.1 (The Update Framework client used by Sigstore)
+https://github.com/mitchdenny/sigstore-dotnet
+MIT License, Copyright (c) Mitch Denny
+(the same MIT terms as in the NAudio entry above)
+
+BouncyCastle.Cryptography 2.7.0 (used by Sigstore for Ed25519 verification)
+https://github.com/bcgit/bc-csharp
+MIT License, Copyright (c) 2000-2026 The Legion of the Bouncy Castle Inc.
+(the same MIT terms as in the NAudio entry above)

@@ -8,9 +8,10 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using PhoneBox.Agent;
 using Xunit;
+using Sigstore;
 
 /// <summary>
-/// Updater: picking the assets of a release and checking downloads against its SHA256SUMS. The fixture is the real
+/// Updater: picking release assets and checking downloads against SHA256SUMS plus signed GitHub Actions provenance. The fixture is the real
 /// v0.9.9 release (metadata from the GitHub API and its SHA256SUMS-0.9.9.txt), so a change to how release.yml names
 /// the assets shows up here before it can stop the updates of installed agents.
 /// </summary>
@@ -90,6 +91,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         Assert.Equal($"PhoneBoxAgent-0.9.9-{rid}.zip", UpdateService.AssetName(r.AgentZip!));
         Assert.Equal("PhoneBox-0.9.9.apk", UpdateService.AssetName(r.Apk!));
         Assert.Equal("SHA256SUMS-0.9.9.txt", UpdateService.AssetName(r.Sums!));
+        Assert.Equal("PhoneBox-0.9.9.intoto.jsonl", UpdateService.AssetName(r.Attestation!));
         Assert.NotNull(UpdateService.ExpectedSha256(Sums099, UpdateService.AssetName(r.AgentZip!)));
         Assert.NotNull(UpdateService.ExpectedSha256(Sums099, UpdateService.AssetName(r.Apk!)));
     }
@@ -158,16 +160,79 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
     }
 
     [Fact]
+    public void ProvenancePolicyPinsTheExactGitHubReleaseWorkflow()
+    {
+        var policy = UpdateService.ProvenancePolicyFor("ersinkoc/phonebox");
+        var identity = policy.CertificateIdentity!;
+        Assert.Equal("https://token.actions.githubusercontent.com", identity.Issuer);
+        Assert.Equal(
+            @"(?i)^https://github\.com/ersinkoc/phonebox/\.github/workflows/release\.yml@refs/heads/main$",
+            identity.SubjectAlternativeNamePattern);
+        Assert.Equal("https://github.com/ersinkoc/phonebox", identity.Extensions!.SourceRepositoryUri);
+        Assert.Equal("refs/heads/main", identity.Extensions.SourceRepositoryRef);
+        Assert.Equal("github-hosted", identity.Extensions.RunnerEnvironment);
+        Assert.Matches(identity.SubjectAlternativeNamePattern,
+            "https://github.com/ersinkoc/phonebox/.github/workflows/release.yml@refs/heads/main");
+        Assert.DoesNotMatch(identity.SubjectAlternativeNamePattern,
+            "https://github.com/ersinkoc/phonebox/.github/workflows/build.yml@refs/heads/main");
+        Assert.DoesNotMatch(identity.SubjectAlternativeNamePattern,
+            "https://github.com/ersinkoc/phonebox/.github/workflows/release.yml@refs/heads/feature");
+    }
+
+    [Fact]
+    public void ProvenancePolicyRejectsMalformedRepositoryNames()
+    {
+        Assert.Throws<InvalidOperationException>(() => UpdateService.ProvenancePolicyFor("https://evil.example/repo"));
+        Assert.Throws<InvalidOperationException>(() => UpdateService.ProvenancePolicyFor("owner/repo/extra"));
+    }
+
+    [Fact]
+    public void AttestationMustContainTheExactDownloadedArtifactDigest()
+    {
+        var digest = new string('a', 64);
+        var statement = new InTotoStatement
+        {
+            Type = "https://in-toto.io/Statement/v1",
+            PredicateType = "https://slsa.dev/provenance/v1",
+            Subject =
+            [
+                new InTotoSubject
+                {
+                    Name = "dist/PhoneBoxAgent-win-x64.zip",
+                    Digest = new Dictionary<string, string> { ["sha256"] = digest }
+                }
+            ]
+        };
+        Assert.True(UpdateService.AttestationSubjectMatches(statement, digest));
+        Assert.False(UpdateService.AttestationSubjectMatches(statement, new string('b', 64)));
+        Assert.False(UpdateService.AttestationSubjectMatches(null, digest));
+    }
+
+    [Fact]
     public void AReleaseWithoutAChecksumFileHasNoSums()
     {
         using var doc = JsonDocument.Parse("""
             { "tag_name": "v1.0.0", "html_url": "https://example.invalid", "assets": [
-              { "name": "PhoneBox-1.0.0.apk", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.apk" } ] }
+              { "name": "PhoneBox-1.0.0.apk", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.apk" },
+              { "name": "PhoneBox-1.0.0.intoto.jsonl", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.intoto.jsonl" } ] }
             """);
         var r = UpdateService.SelectAssets(doc.RootElement, "win-x64");
         Assert.Null(r.Sums);
         Assert.Null(r.AgentZip);
         Assert.NotNull(r.Apk);
+        Assert.NotNull(r.Attestation);
+    }
+
+    [Fact]
+    public void AReleaseWithoutSignedProvenanceHasNoTrustAsset()
+    {
+        using var doc = JsonDocument.Parse("""
+            { "tag_name": "v1.0.0", "html_url": "https://example.invalid", "assets": [
+              { "name": "PhoneBox-1.0.0.apk", "browser_download_url": "https://example.invalid/PhoneBox-1.0.0.apk" } ] }
+            """);
+        var release = UpdateService.SelectAssets(doc.RootElement, "win-x64");
+        Assert.NotNull(release.Apk);
+        Assert.Null(release.Attestation);
     }
 
     [Fact]
@@ -311,13 +376,14 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
                   "html_url": "https://example.invalid/release",
                   "assets": [
                     { "name": "PhoneBox-{{ver}}.apk", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.apk" },
+                    { "name": "PhoneBox-{{ver}}.intoto.jsonl", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.intoto.jsonl" },
                     { "name": "SHA256SUMS-{{ver}}.txt", "browser_download_url": "https://example.invalid/SHA256SUMS-{{ver}}.txt" }
                   ]
                 }
                 """;
 
             var httpField = typeof(UpdateService).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl1") };
+            var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl1"), ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask };
             httpField.SetValue(svc, new HttpClient(new FakeReleaseHandler(relJson, apkBytes, sums)));
 
             UpdateService.AppVersion = "0.0.1";
@@ -351,7 +417,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
             Assert.False(svc.Status().AppUpdate);
             Assert.Equal(ver, UpdateService.AppVersion);
 
-            var svc2 = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl2") };
+            var svc2 = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl2"), ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask };
             httpField.SetValue(svc2, new HttpClient(new FakeReleaseHandler(relJson, apkBytes, sums, () => devicesField.SetValue(adb, Array.Empty<string>()))));
             UpdateService.AppVersion = "0.0.1";
             devicesField.SetValue(adb, new[] { "SER1" });
@@ -362,7 +428,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
 
             // A fails, B installs; B then reports the new app while A is unplugged. The next apply has nothing to
             // install, and A's update is still pending: the reason it failed must stay next to it.
-            var svc3 = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl3") };
+            var svc3 = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl3"), ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask };
             httpField.SetValue(svc3, new HttpClient(new FakeReleaseHandler(relJson, apkBytes, sums)));
             File.WriteAllText(modePath, "SERA");
             UpdateService.AppVersion = "0.0.1";
@@ -465,6 +531,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
                   "html_url": "https://example.invalid/release",
                   "assets": [
                     { "name": "PhoneBox-{{ver}}.apk", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.apk" },
+                    { "name": "PhoneBox-{{ver}}.intoto.jsonl", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.intoto.jsonl" },
                     { "name": "SHA256SUMS-{{ver}}.txt", "browser_download_url": "https://example.invalid/SHA256SUMS-{{ver}}.txt" }
                   ]
                 }
@@ -472,7 +539,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
             var httpField = typeof(UpdateService).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic)!;
             UpdateService NewService(string dl)
             {
-                var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, dl) };
+                var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, dl), ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask };
                 httpField.SetValue(svc, new HttpClient(new FakeReleaseHandler(relJson, apkBytes, sums)));
                 return svc;
             }
@@ -537,10 +604,13 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
                 {
                   "tag_name": "v{{ver}}",
                   "html_url": "https://example.invalid/release",
-                  "assets": [ { "name": "PhoneBox-{{ver}}.apk", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.apk" } ]
+                  "assets": [
+                    { "name": "PhoneBox-{{ver}}.apk", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.apk" },
+                    { "name": "PhoneBox-{{ver}}.intoto.jsonl", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.intoto.jsonl" }
+                  ]
                 }
                 """;
-            var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl") };
+            var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl"), ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask };
             typeof(UpdateService).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(svc, new HttpClient(new FakeReleaseHandler(relJson, [], "")));
             UpdateService.AppVersion = "0.0.1";
@@ -609,11 +679,12 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
                   "html_url": "https://example.invalid/release",
                   "assets": [
                     { "name": "PhoneBox-{{ver}}.apk", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.apk" },
+                    { "name": "PhoneBox-{{ver}}.intoto.jsonl", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.intoto.jsonl" },
                     { "name": "SHA256SUMS-{{ver}}.txt", "browser_download_url": "https://example.invalid/SHA256SUMS-{{ver}}.txt" }
                   ]
                 }
                 """;
-            var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl") };
+            var svc = new UpdateService(cfg, adb, new NoopLifetime(), NullLogger<UpdateService>.Instance) { DownloadsDir = Path.Combine(dir, "dl"), ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask };
             typeof(UpdateService).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(svc, new HttpClient(new FakeReleaseHandler(relJson, apkBytes, sums)));
 
@@ -650,7 +721,7 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
         }
     }
 
-    internal sealed class FakeReleaseHandler(string relJson, byte[] apk, string sums, Action? onApk = null) : HttpMessageHandler
+    internal sealed class FakeReleaseHandler(string relJson, byte[] apk, string sums, Action? onApk = null, string attestation = "{}") : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -659,6 +730,8 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(relJson, Encoding.UTF8, "application/json") });
             if (u.EndsWith(".txt"))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sums, Encoding.UTF8, "text/plain") });
+            if (u.EndsWith(".intoto.jsonl"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(attestation, Encoding.UTF8, "application/json") });
             onApk?.Invoke();
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(apk) });
         }
