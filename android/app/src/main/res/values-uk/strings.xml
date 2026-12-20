@@ -63,4 +63,5 @@
     <string name="bridge_players_up">Перемістити %1$s вище</string>
     <string name="bridge_players_down">Перемістити %1$s нижче</string>
     <string name="pair_failed_storage">PhoneBox не вдалося безпечно зберегти сполучення. Наявні дані сполучення не змінено. Розблокуйте Android Keystore та перезапустіть PhoneBox.</string>
+    <string name="pair_failed_storage">PhoneBox не вдалося безпечно зберегти сполучення. Наявні дані сполучення не змінено. Розблокуйте Android Keystore та перезапустіть PhoneBox.</string>
 </resources>
