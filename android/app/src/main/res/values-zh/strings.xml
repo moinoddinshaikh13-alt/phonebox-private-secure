@@ -63,5 +63,4 @@
     <string name="bridge_players_up">将 %1$s 上移</string>
     <string name="bridge_players_down">将 %1$s 下移</string>
     <string name="pair_failed_storage">PhoneBox 无法安全保存配对信息。现有配对数据未作更改。请解锁 Android Keystore，然后重新启动 PhoneBox。</string>
-    <string name="pair_failed_storage">PhoneBox 无法安全保存配对信息。现有配对数据未作更改。请解锁 Android Keystore，然后重新启动 PhoneBox。</string>
 </resources>
