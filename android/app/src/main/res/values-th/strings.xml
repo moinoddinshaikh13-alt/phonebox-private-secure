@@ -62,4 +62,5 @@
     <string name="bridge_players_reset">รีเซ็ตลำดับ</string>
     <string name="bridge_players_up">ย้าย %1$s ขึ้น</string>
     <string name="bridge_players_down">ย้าย %1$s ลง</string>
+    <string name="pair_failed_storage">PhoneBox ไม่สามารถบันทึกการจับคู่ได้อย่างปลอดภัย ข้อมูลการจับคู่เดิมไม่ได้ถูกเปลี่ยนแปลง โปรดปลดล็อก Android Keystore แล้วเริ่ม PhoneBox ใหม่</string>
 </resources>

@@ -1,9 +1,11 @@
 package net.oxog.phonebox.deskpanel
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import android.webkit.WebSettings
 import androidx.webkit.WebViewCompat
 import org.json.JSONArray
@@ -35,7 +37,11 @@ import javax.net.ssl.X509TrustManager
  * The phone remembers every computer it was paired with; one is active over Wi-Fi (the one last plugged in, or the one
  * picked in the panel's page overview). A USB cable always wins: the plugged-in computer is used and becomes active.
  */
-class AgentLink(private val context: Context, private val onConnectedRouteChanged: () -> Unit = {}) {
+class AgentLink internal constructor(
+    private val context: Context,
+    secretPrefsOverride: SecretPrefs? = null,
+    private val onConnectedRouteChanged: () -> Unit = {},
+) {
 
     /** [transportUnknown]: the request may or may not have reached the computer (a POST whose write or answer was cut). */
     class Reply(val code: Int, val contentType: String?, val body: InputStream, val headers: Map<String, String> = emptyMap(),
@@ -65,6 +71,7 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
     }
 
     private val prefs = context.getSharedPreferences(PAIRING_PREFS, Context.MODE_PRIVATE)
+    private val secretPrefs = secretPrefsOverride ?: SecretPrefs(prefs, AndroidKeyStoreSecretKeyProvider(context, prefs, PAIRING_PREFS))
 
     /**
      * A computer this phone is paired with; the certificate fingerprint is its id. [macs] are the MAC addresses of its
@@ -81,23 +88,48 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
         }
     }
 
+    @Volatile private var pairingStoreReadable = true
     @Volatile private var pcs: List<Pc> = loadPcs()
     @Volatile private var activeId: String? = prefs.getString("active", null)
 
     private fun loadPcs(): List<Pc> {
-        // 0.6.x stored a single pairing in plain keys; move it into the list
+        // 0.6.x stored a single pairing in plain keys; move it into the list.
         if (!prefs.contains("pcs") && prefs.getBoolean("enabled", false)) {
             val fp = prefs.getString("fingerprint", null)
             val token = prefs.getString("token", null)
             if (fp != null && token != null) {
                 val pc = Pc(fp, prefs.getString("pc", "") ?: "", prefs.getString("hosts", "")!!.split(',').filter { it.isNotBlank() }, prefs.getInt("port", 8766), token)
-                prefs.edit().clear().putString("pcs", JSONArray().put(pc.json()).toString()).putString("active", fp).apply()
+                val encrypted = try { secretPrefs.encode("pcs", JSONArray().put(pc.json()).toString()) }
+                catch (error: Exception) {
+                    pairingStoreReadable = false
+                    Log.e("PhoneBox.AgentLink", "Unable to migrate the legacy pairing; existing credentials were preserved", error)
+                    return emptyList()
+                }
+                val saved = prefs.edit()
+                    .remove("enabled").remove("fingerprint").remove("token").remove("pc").remove("hosts").remove("port")
+                    .putString("pcs", encrypted).putString("active", fp).commit()
+                if (!saved) {
+                    pairingStoreReadable = false
+                    Log.e("PhoneBox.AgentLink", "Unable to persist the encrypted legacy pairing; existing credentials were preserved")
+                    return emptyList()
+                }
             }
         }
+        if (!prefs.contains("pcs")) return emptyList()
+        val stored = secretPrefs.getString("pcs", null)
+        if (stored == null) {
+            pairingStoreReadable = false
+            Log.e("PhoneBox.AgentLink", "Unable to unlock paired-computer credentials; refusing to replace the stored value")
+            return emptyList()
+        }
         return try {
-            val a = JSONArray(prefs.getString("pcs", "[]"))
-            (0 until a.length()).mapNotNull { runCatching { Pc.from(a.getJSONObject(it)) }.getOrNull() }
-        } catch (_: Exception) { emptyList() }
+            val a = JSONArray(stored)
+            (0 until a.length()).map { Pc.from(a.getJSONObject(it)) }
+        } catch (error: Exception) {
+            pairingStoreReadable = false
+            Log.e("PhoneBox.AgentLink", "Paired-computer data is invalid; refusing to replace the stored value", error)
+            emptyList()
+        }
     }
 
     /**
@@ -108,20 +140,32 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
      */
     private val pcsLock = PAIRING_LOCK
 
-    private fun savePcs(list: List<Pc>, active: String?) {
+    @SuppressLint("ApplySharedPref")
+    private fun savePcs(list: List<Pc>, active: String?): Boolean {
+        if (!pairingStoreReadable) {
+            Log.e("PhoneBox.AgentLink", "Refusing to overwrite paired-computer credentials that could not be unlocked")
+            return false
+        }
         // a computer that leaves the list (forgotten, Wi-Fi turned off on it, replaced by another certificate with the
         // same name) takes its typed and found addresses with it; a refresh of the same id keeps them
         val previous = activePc()?.id
         val gone = pcs.map { it.id }.toSet() - list.map { it.id }.toSet()
+        val encrypted = try { secretPrefs.encode("pcs", JSONArray().apply { list.forEach { put(it.json()) } }.toString()) }
+        catch (error: Exception) {
+            Log.e("PhoneBox.AgentLink", "Unable to encrypt paired computer credentials; existing value was preserved", error)
+            return false
+        }
+        val edit = prefs.edit().putString("pcs", encrypted).putString("active", active)
+        gone.forEach { edit.remove(manualKey(it)).remove(foundKey(it)).remove(lookKey(it)) }
+        if (!edit.commit()) {
+            Log.e("PhoneBox.AgentLink", "Unable to persist paired-computer credentials; existing value was preserved")
+            return false
+        }
         pcs = list
         activeId = active
-        val edit = prefs.edit().putString("pcs", JSONArray().apply { list.forEach { put(it.json()) } }.toString()).putString("active", active)
-        gone.forEach {
-            edit.remove(manualKey(it)).remove(foundKey(it)).remove(lookKey(it))
-            preferredHosts.forget(it)
-        }
-        edit.apply()
+        gone.forEach { preferredHosts.forget(it) }
         if (previous != activePc()?.id) onConnectedRouteChanged()
+        return true
     }
 
     internal fun activePc(): Pc? = pcs.firstOrNull { it.id == activeId } ?: pcs.firstOrNull()
@@ -171,17 +215,19 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
     /** Makes another paired computer the one used over Wi-Fi. */
     fun select(id: String): Boolean = synchronized(pcsLock) {
         if (pcs.none { it.id == id }) return false
-        savePcs(pcs, id)
+        if (!savePcs(pcs, id)) return false
         factory = null
         trackpadSocket.close()
         return true
     }
 
+    @SuppressLint("ApplySharedPref")
     fun forget(id: String) = synchronized(pcsLock) {
         val rest = pcs.filter { it.id != id }
-        savePcs(rest, if (activeId == id) rest.firstOrNull()?.id else activeId)
-        // also when this instance's list no longer had it (another instance forgot it first)
-        prefs.edit().remove(manualKey(id)).remove(foundKey(id)).remove(lookKey(id)).apply()
+        if (!savePcs(rest, if (activeId == id) rest.firstOrNull()?.id else activeId)) return@synchronized
+        // Also when this instance's list no longer had it (another instance forgot it first).
+        prefs.edit().remove(manualKey(id)).remove(foundKey(id)).remove(lookKey(id)).commit()
+        preferredHosts.forget(id)
         trackpadSocket.close()
     }
 
@@ -237,7 +283,7 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
      * clipboard service, notifications) loads the list once, and another one may have forgotten the computer since.
      */
     private fun stillPaired(id: String): Boolean = try {
-        val a = JSONArray(prefs.getString("pcs", "[]"))
+        val a = JSONArray(secretPrefs.getString("pcs", "[]") ?: return false)
         (0 until a.length()).any { a.getJSONObject(it).optString("id") == id }
     } catch (_: Exception) { false }
 
@@ -933,11 +979,15 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
         /** The certificate is not the one in the QR code, so this is not the computer the user confirmed. */
         data class WrongCertificate(val pc: String) : PairFailure()
 
+        /** The Android Keystore could not unlock or persist pairing data; the previous value was left untouched. */
+        data object StorageUnavailable : PairFailure()
+
         fun message(context: Context): String = when (this) {
             is Unreachable -> context.getString(R.string.pair_failed_unreachable, pc, hosts.joinToString())
             is CodeRejected -> context.getString(R.string.pair_failed_code, pc)
             is BadAnswer -> context.getString(R.string.pair_failed_answer, pc, code)
             is WrongCertificate -> context.getString(R.string.pair_failed_certificate)
+            StorageUnavailable -> context.getString(R.string.pair_failed_storage)
         }
     }
 
@@ -1035,15 +1085,19 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
                 // the name the user confirmed; only an entry for this very certificate is replaced, never one that
                 // merely has the same name
                 val reportedMacs = WakePacket.macsFrom(j.optJSONArray("macs"))
-                synchronized(pcsLock) {
+                val saved = synchronized(pcsLock) {
                     // an empty report (an adapter briefly not eligible) must not wipe the MACs already stored for it
                     val id = link.fingerprint.lowercase()
                     val pc = Pc(id, link.pc, hosts, j.optInt("port", link.port), j.getString("token"),
                         reportedMacs ?: pcs.firstOrNull { it.id == id }?.macs ?: emptyList())
-                    savePcs(pcs.filter { it.id != pc.id } + pc, pc.id)
-                    factory = null
-                    preferredHosts.forget(pc.id)
+                    if (!savePcs(pcs.filter { it.id != pc.id } + pc, pc.id)) false
+                    else {
+                        factory = null
+                        preferredHosts.forget(pc.id)
+                        true
+                    }
                 }
+                if (!saved) return PairFailure.StorageUnavailable
                 return null
             } catch (e: javax.net.ssl.SSLException) {
                 problem = PairFailure.WrongCertificate(link.pc)

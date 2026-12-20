@@ -62,4 +62,5 @@
     <string name="bridge_players_reset">Obnovit pořadí</string>
     <string name="bridge_players_up">Posunout %1$s nahoru</string>
     <string name="bridge_players_down">Posunout %1$s dolů</string>
+    <string name="pair_failed_storage">PhoneBox nemohl bezpečně uložit spárování. Stávající údaje o spárování zůstaly beze změny. Odemkněte Android Keystore a restartujte PhoneBox.</string>
 </resources>

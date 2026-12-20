@@ -62,4 +62,5 @@
     <string name="bridge_players_reset">순서 초기화</string>
     <string name="bridge_players_up">%1$s 위로 이동</string>
     <string name="bridge_players_down">%1$s 아래로 이동</string>
+    <string name="pair_failed_storage">PhoneBox에서 페어링을 안전하게 저장하지 못했습니다. 기존 페어링 데이터는 변경되지 않았습니다. Android Keystore를 잠금 해제한 후 PhoneBox를 다시 시작하세요.</string>
 </resources>

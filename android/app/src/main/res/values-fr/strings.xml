@@ -62,4 +62,5 @@
     <string name="bridge_players_reset">Réinitialiser l’ordre</string>
     <string name="bridge_players_up">Monter %1$s</string>
     <string name="bridge_players_down">Descendre %1$s</string>
+    <string name="pair_failed_storage">PhoneBox n’a pas pu enregistrer l’association en toute sécurité. Les données d’association existantes n’ont pas été modifiées. Déverrouillez Android Keystore, puis redémarrez PhoneBox.</string>
 </resources>
