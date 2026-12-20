@@ -63,4 +63,5 @@
     <string name="bridge_players_up">%1$s を上へ移動</string>
     <string name="bridge_players_down">%1$s を下へ移動</string>
     <string name="pair_failed_storage">PhoneBox はペアリングを安全に保存できませんでした。既存のペアリングデータは変更されていません。Android Keystore のロックを解除してから PhoneBox を再起動してください。</string>
+    <string name="pair_failed_storage">PhoneBox はペアリングを安全に保存できませんでした。既存のペアリングデータは変更されていません。Android Keystore のロックを解除してから PhoneBox を再起動してください。</string>
 </resources>
