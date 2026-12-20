@@ -23,3 +23,10 @@ PhoneBox from another device, pair it over Wi-Fi or Tailscale instead, or turn o
 browser with a code. For the browser panel, point `tailscale serve` only at the Wi-Fi listener
 (`https+insecure://127.0.0.1:8766`), never at the local port: there the agent still checks the browser's key, its
 origin and the name it was opened at.
+
+
+## Update verification
+
+The updater does not treat release metadata or a checksum file from the same release as a trust anchor. Before an artifact can be installed, it requires the release's `PhoneBox-<version>.intoto.jsonl` Sigstore bundle and verifies it against Sigstore's public-good TUF trust root and transparency log. The signing identity must be the configured GitHub repository's exact `.github/workflows/release.yml` workflow on `refs/heads/main`, using a GitHub-hosted runner. The updater also compares the SHA-256 of the downloaded file with the digest in the signed in-toto SLSA provenance statement. Missing, malformed, mismatched or unverifiable provenance fails closed; the artifact is not left staged for installation. `SHA256SUMS` remains an additional integrity check, and is required for phone APK installs.
+
+The upstream release workflow currently makes SignPath signing conditional on repository configuration, and a stable Windows release-publisher certificate/fingerprint has not yet been published. Windows Authenticode publisher pinning therefore remains an open hardening item; signed GitHub Actions provenance is the enforced update trust anchor until the release publisher identity can be independently pinned. Do not interpret a successful provenance check as proof that an Authenticode signature exists.

@@ -34,16 +34,16 @@ public class AppApkOverLinkTests
         Assert.Equal(Lan.LanAccess.Denied, Lan.AuthorizeRequest(lan, "GET", "/api/app/apk", "https://evil.example", "Bearer phone-key", null));
     }
 
-    private static string Release(string ver, bool sums) => $$"""
+    private static string Release(string ver, bool sums)
+    {
+        var assets = new List<object>
         {
-          "tag_name": "v{{ver}}",
-          "html_url": "https://example.invalid/release",
-          "assets": [
-            { "name": "PhoneBox-{{ver}}.apk", "browser_download_url": "https://example.invalid/PhoneBox-{{ver}}.apk" }
-            {{(sums ? $$""", { "name": "SHA256SUMS-{{ver}}.txt", "browser_download_url": "https://example.invalid/SHA256SUMS-{{ver}}.txt" }""" : "")}}
-          ]
-        }
-        """;
+            new { name = $"PhoneBox-{ver}.apk", browser_download_url = $"https://example.invalid/PhoneBox-{ver}.apk" },
+            new { name = $"PhoneBox-{ver}.intoto.jsonl", browser_download_url = $"https://example.invalid/PhoneBox-{ver}.intoto.jsonl" },
+        };
+        if (sums) assets.Add(new { name = $"SHA256SUMS-{ver}.txt", browser_download_url = $"https://example.invalid/SHA256SUMS-{ver}.txt" });
+        return JsonSerializer.Serialize(new { tag_name = "v" + ver, html_url = "https://example.invalid/release", assets });
+    }
 
     private static Task<UpdateService> Service(string dir, string relJson, byte[] apk, string sums, Action? onApk = null) =>
         Service(dir, new UpdateChecksumTests.FakeReleaseHandler(relJson, apk, sums, onApk));
@@ -56,7 +56,7 @@ public class AppApkOverLinkTests
         var cfg = new ConfigStore(cfgPath);
         var adb = new AdbReverse(cfg, NullLogger<AdbReverse>.Instance);
         var svc = new UpdateService(cfg, adb, new UpdateChecksumTests.NoopLifetime(), NullLogger<UpdateService>.Instance)
-            { DownloadsDir = Path.Combine(dir, "dl") };
+            { DownloadsDir = Path.Combine(dir, "dl"), ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask };
         typeof(UpdateService).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(svc, new HttpClient(handler));
         await svc.CheckAsync();

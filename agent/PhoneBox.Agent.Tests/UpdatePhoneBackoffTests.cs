@@ -367,7 +367,8 @@ public class UpdatePhoneBackoffTests
                   "html_url": "https://example.invalid/release",
                   "assets": [
                     { "name": "PhoneBox-{{Version}}.apk", "browser_download_url": "https://example.invalid/PhoneBox-{{Version}}.apk" },
-                    { "name": "SHA256SUMS-{{Version}}.txt", "browser_download_url": "https://example.invalid/SHA256SUMS-{{Version}}.txt" }
+                    { "name": "SHA256SUMS-{{Version}}.txt", "browser_download_url": "https://example.invalid/SHA256SUMS-{{Version}}.txt" },
+                    { "name": "PhoneBox-{{Version}}.intoto.jsonl", "browser_download_url": "https://example.invalid/PhoneBox-{{Version}}.intoto.jsonl" }
                   ]
                 }
                 """;
@@ -375,6 +376,7 @@ public class UpdatePhoneBackoffTests
             {
                 DownloadsDir = Path.Combine(_dir, "dl"),
                 Clock = () => Now,
+                ProvenanceVerifierOverride = (_, _, _, _) => Task.CompletedTask,
             };
             typeof(UpdateService).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Svc, new HttpClient(new UpdateChecksumTests.FakeReleaseHandler(relJson, apkBytes, sums)));
