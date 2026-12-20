@@ -266,7 +266,8 @@ public sealed class ConfigStoreCacheTests : IDisposable
 
         store.PersistGenerated();
         var published = store.Get();
-        var onDisk = JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(ConfigPath), ConfigStore.ReadOpts)!;
+        var onDiskJson = SecretVault.CreateDefault().UnprotectConfig(File.ReadAllText(ConfigPath)).Json;
+        var onDisk = JsonSerializer.Deserialize<AgentConfig>(onDiskJson, ConfigStore.ReadOpts)!;
 
         Assert.Equal("new-phone", published.Lan.Token);
         Assert.Equal("new-webhook", published.Lan.WebhookToken);
