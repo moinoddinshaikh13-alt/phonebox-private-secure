@@ -139,7 +139,7 @@ public sealed class SecretVaultTests
     {
         var path = Path.Combine(Path.GetTempPath(), $"phonebox-vault-{Guid.NewGuid():N}.json");
         const string secret = "legacy-wifi-token-do-not-leave-plaintext";
-        File.WriteAllText(path, $$"""{"lan":{"token":"{{{secret}}}","webhookToken":"legacy-hook-token"}}""");
+        File.WriteAllText(path, JsonSerializer.Serialize(new { lan = new { token = secret, webhookToken = "legacy-hook-token" } }));
         File.WriteAllText(path + ".bak", "stale plaintext backup: " + secret);
         try
         {
