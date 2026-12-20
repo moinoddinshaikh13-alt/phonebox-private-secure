@@ -7,14 +7,6 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   "es": { "catalog": { "Receive the audio spectrum": "Recibir el espectro de audio" } },
   "it": { "catalog": { "Receive the audio spectrum": "Ricevi lo spettro audio" } },
   "pt": { "catalog": { "Receive the audio spectrum": "Receber o espetro de áudio" } },
-  "pt-BR": { "catalog": {
-    "Receive the audio spectrum": "Receber o espectro de áudio",
-    "Shortcuts this widget may run (IDs, one per line; requires a real click)": "Atalhos que este widget pode executar (IDs, um por linha; exige um clique real)",
-    "PC data this widget may receive (new widgets start with none; existing widgets keep current access until narrowed)": "Dados do PC que este widget pode receber (nenhum nos novos widgets; as permissões existentes continuam até serem reduzidas)",
-    "PC state": "Estado do PC", "Pushed data": "Dados enviados", "AI and work sessions": "Sessões de IA e trabalho",
-    "Push keys this widget may receive (one per line; * means all keys; empty means none)": "Chaves push que este widget pode receber (uma por linha; * = todas, vazio = nenhuma)",
-    "Trusted network origins (one exact origin per line; HTTPS recommended; HTTP only when needed)": "Origens de rede confiáveis (origem exata por linha; HTTPS recomendado, HTTP somente quando necessário)"
-  } },
   "ro": { "catalog": { "Receive the audio spectrum": "Primește spectrul audio" } },
   "nl": { "catalog": { "Receive the audio spectrum": "Audiospectrum ontvangen" } },
   "pl": { "catalog": { "Receive the audio spectrum": "Odbieraj widmo dźwięku" } },
