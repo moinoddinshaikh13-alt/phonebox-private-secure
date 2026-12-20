@@ -70,7 +70,7 @@ class AgentLinkRouteTest {
         val modes = mutableListOf<String>()
         lateinit var link: AgentLink
         val context = pairedContext()
-        link = AgentLink(context, testSecrets(context)) {
+        link = AgentLink(context, secretPrefsOverride = testSecrets(context)) {
             modes.add(StandbyPolicy.modeForConnection("off", true, link.lastConnectedRoute, true))
         }
 
@@ -96,9 +96,9 @@ class AgentLinkRouteTest {
         val modes = mutableListOf<String>()
         lateinit var link: AgentLink
         val context = pairedContext()
-        link = AgentLink(context, {
+        link = AgentLink(context, secretPrefsOverride = testSecrets(context)) {
             modes.add(StandbyPolicy.modeForConnection("off", true, link.lastConnectedRoute, true))
-        }, testSecrets(context))
+        }
 
         link.recordRoute(AgentLink.Route.USB, "A")
         link.recordRoute(AgentLink.Route.NONE)
