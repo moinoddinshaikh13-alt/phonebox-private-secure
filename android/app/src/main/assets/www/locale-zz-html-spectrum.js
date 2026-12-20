@@ -15,7 +15,6 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
     "Push keys this widget may receive (one per line; * means all keys; empty means none)": "Chaves push que este widget pode receber (uma por linha; * = todas, vazio = nenhuma)",
     "Trusted network origins (one exact origin per line; HTTPS recommended; HTTP only when needed)": "Origens de rede confiáveis (origem exata por linha; HTTPS recomendado, HTTP somente quando necessário)"
   } },
-  "pt-BR": { "catalog": { "Receive the audio spectrum": "Receber o espectro de áudio" } },
   "ro": { "catalog": { "Receive the audio spectrum": "Primește spectrul audio" } },
   "nl": { "catalog": { "Receive the audio spectrum": "Audiospectrum ontvangen" } },
   "pl": { "catalog": { "Receive the audio spectrum": "Odbieraj widmo dźwięku" } },
@@ -32,7 +31,7 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   "cs": { "catalog": { "Receive the audio spectrum": "Přijímat zvukové spektrum" } },
   "ar": { "catalog": { "Receive the audio spectrum": "استلام طيف الصوت" } },
   "fa": { "catalog": { "Receive the audio spectrum": "دریافت طیف صدا" } },
-  "zh-Hant": { "catalog": { "Receive the audio spectrum": "接收音訊頻譜" } }
+  "zh-Hant": { "catalog": { "Receive the audio spectrum": "接收音訊頻譜" } },
   "en": { "catalog": {
     "Shortcuts this widget may run (IDs, one per line; requires a real click)": "Shortcuts this widget may run (IDs, one per line; requires a real click)",
     "PC data this widget may receive (new widgets start with none; existing widgets keep current access until narrowed)": "PC data this widget may receive (new widgets start with none; existing widgets keep current access until narrowed)",
