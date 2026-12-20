@@ -2422,6 +2422,12 @@ const sharedProviders = () => Array.isArray(cfg.codexBar?.providers) ? cfg.codex
 const followsShared = (w) => FOLLOWS_SHARED.has(w.type) && !Array.isArray(w.options?.providers);
 function optVal(w, o) {
   if (o.key === 'providers' && followsShared(w)) return sharedProviders();
+  // Custom HTML widgets created before per-widget data scopes retain the data they already received.
+  // Their inspector shows those legacy grants selected, so the owner can narrow them deliberately.
+  if (w.type === 'html' && o.key === 'dataScopes' && !(w.options && o.key in w.options))
+    return ['state', 'push', 'weather', 'work', 'quotas'];
+  if (w.type === 'html' && o.key === 'pushKeys' && !(w.options && o.key in w.options))
+    return !(w.options && 'dataScopes' in w.options) ? ['*'] : [];
   const value = w.options && o.key in w.options ? w.options[o.key] : o.default;
   // The previous Clock alignment value is an alias for the logical start.
   return w.type === 'clock' && o.key === 'align' && value === 'left' ? 'start' : value;
@@ -3895,7 +3901,7 @@ function optionField(w, o, onValChange, stack) {
           const knownOrder = currentChoices.map((c) => c[0]).filter((x) => picked.has(x));
           const preservedUnknown = [...picked].filter((x) => !knownOrder.includes(x));
           const next = [...knownOrder, ...preservedUnknown];
-          if (!next.length) { e.target.checked = true; toast(t('s.js.keepOne'), true); return; }
+          if (!next.length && o.allowEmpty !== true) { e.target.checked = true; toast(t('s.js.keepOne'), true); return; }
           const keepFocus = e.target === document.activeElement;
           set(o.key, next);
           if (!drives) return;
