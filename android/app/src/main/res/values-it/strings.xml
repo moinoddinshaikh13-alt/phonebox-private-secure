@@ -62,4 +62,5 @@
     <string name="bridge_players_reset">Ripristina ordine</string>
     <string name="bridge_players_up">Sposta %1$s in alto</string>
     <string name="bridge_players_down">Sposta %1$s in basso</string>
+    <string name="pair_failed_storage">PhoneBox non è riuscito a salvare l'associazione in modo sicuro. I dati di associazione esistenti non sono stati modificati. Sblocca Android Keystore e riavvia PhoneBox.</string>
 </resources>
