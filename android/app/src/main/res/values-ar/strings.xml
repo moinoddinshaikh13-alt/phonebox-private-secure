@@ -63,4 +63,5 @@
     <string name="bridge_players_up">نقل %1$s لأعلى</string>
     <string name="bridge_players_down">نقل %1$s لأسفل</string>
     <string name="pair_failed_storage">تعذّر على PhoneBox حفظ الاقتران بأمان. لم يتم تغيير بيانات الاقتران الحالية. ألغِ قفل Android Keystore ثم أعد تشغيل PhoneBox.</string>
+    <string name="pair_failed_storage">تعذّر على PhoneBox حفظ الاقتران بأمان. لم يتم تغيير بيانات الاقتران الحالية. ألغِ قفل Android Keystore ثم أعد تشغيل PhoneBox.</string>
 </resources>
