@@ -62,4 +62,5 @@
     <string name="bridge_players_reset">Repor ordem</string>
     <string name="bridge_players_up">Mover %1$s para cima</string>
     <string name="bridge_players_down">Mover %1$s para baixo</string>
+    <string name="pair_failed_storage">O PhoneBox não conseguiu guardar o emparelhamento em segurança. Os dados de emparelhamento existentes não foram alterados. Desbloqueie o Android Keystore e reinicie o PhoneBox.</string>
 </resources>
