@@ -65,4 +65,5 @@
     <string name="bridge_players_up">Di chuyển %1$s lên</string>
     <string name="bridge_players_down">Di chuyển %1$s xuống</string>
     <string name="pair_failed_storage">PhoneBox không thể lưu ghép nối một cách an toàn. Dữ liệu ghép nối hiện có được giữ nguyên. Hãy mở khóa Android Keystore rồi khởi động lại PhoneBox.</string>
+    <string name="pair_failed_storage">PhoneBox không thể lưu ghép nối một cách an toàn. Dữ liệu ghép nối hiện có được giữ nguyên. Hãy mở khóa Android Keystore rồi khởi động lại PhoneBox.</string>
 </resources>
