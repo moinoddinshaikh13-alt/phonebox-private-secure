@@ -72,11 +72,11 @@ class AgentLink(private val context: Context, private val onConnectedRouteChange
      * stored by an older version has none.
      */
     internal class Pc(val id: String, val name: String, val hosts: List<String>, val port: Int, val token: String, val macs: List<String> = emptyList()) {
-        fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("hosts", JSONArray(hosts)).put("port", port).put("token", token)
+        fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("hosts", JSONArray(hosts)).put("port", port).put("token", KeystoreBox.protect(token))
             .put("macs", JSONArray(macs))
         companion object {
             fun from(j: JSONObject) = Pc(j.getString("id"), j.optString("name"),
-                j.getJSONArray("hosts").let { a -> (0 until a.length()).map { a.getString(it) } }, j.getInt("port"), j.getString("token"),
+                j.getJSONArray("hosts").let { a -> (0 until a.length()).map { a.getString(it) } }, j.getInt("port"), KeystoreBox.unprotect(j.getString("token")),
                 j.optJSONArray("macs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList())
         }
     }

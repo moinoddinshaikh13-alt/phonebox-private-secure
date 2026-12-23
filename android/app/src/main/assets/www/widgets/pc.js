@@ -132,7 +132,15 @@ const httpUrl = (v) => (typeof v === 'string' && /^https?:\/\/[^\s]+$/i.test(v.t
 const androidVersion = Number((/Android (\d+)/.exec(navigator.userAgent) || [])[1]);
 export const webPagesAllowed = !(androidVersion < 7);
 
-function webFrame(box, url) {
+const isCleartextRemote = (url) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' && !['127.0.0.1', 'localhost', '::1', '[::1]'].includes(u.hostname);
+  } catch (_) { return false; }
+};
+const approvedHttpUrls = new Set();
+
+function webFrame(box, url, o = {}) {
   if (!webPagesAllowed) {
     box.append(h('div', 'empty', tp('A web page needs Android 7 or later')));
     return null;
@@ -141,6 +149,21 @@ function webFrame(box, url) {
   // read and drive the panel: it is not shown. In the apps the panel has an address of its own, so this never matches.
   if (BROWSER && sameOriginFrame(url)) {
     box.append(h('div', 'empty', t('bp.frame')));
+    return null;
+  }
+  // PB-08: require explicit opt-in or session confirmation before loading non-loopback cleartext HTTP pages.
+  if (isCleartextRemote(url) && o.allowInsecureHttp !== true && !approvedHttpUrls.has(url)) {
+    const warn = h('div', 'empty');
+    warn.append(h('div', '', tp('This page uses unencrypted HTTP. Confirm to open it for this session.')));
+    const btn = h('button', 'btn', tp('Open HTTP page'));
+    btn.style.marginTop = '8px';
+    btn.addEventListener('click', () => {
+      approvedHttpUrls.add(url);
+      box.replaceChildren();
+      webFrame(box, url, o);
+    });
+    warn.append(btn);
+    box.append(warn);
     return null;
   }
   const frame = h('iframe', 'html-frame');
@@ -196,7 +219,7 @@ W.html = {
     if (o.transparent) box.classList.add('bare-html');
     const url = httpUrl(o.url);
     if (url) {
-      webFrame(box, url);
+      webFrame(box, url, o);
       return { needs: [], update() {}, destroy() {} };
     }
     const dataKinds = htmlDataKinds(o);
@@ -326,7 +349,7 @@ W.hadash = {
         if (gone) return;
       }
       if (gone) return;
-      if (up && (!frame || down || up !== shown)) { box.replaceChildren(); frame = webFrame(box, up + dashboard + query); shown = up; }
+      if (up && (!frame || down || up !== shown)) { box.replaceChildren(); frame = webFrame(box, up + dashboard + query, o); shown = up; }
       else if (!up && !frame) message(t('w.hadash.offline'));
       down = !up;
       due = Date.now() + (up ? 60000 : 15000);

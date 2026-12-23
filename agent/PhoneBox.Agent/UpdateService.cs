@@ -1241,8 +1241,8 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
     /// download, or an old partial file kept in the updates folder) is deleted and fetched once more, then refused. A
     /// release without a checksum file (none so far) is installed as before, with a warning.
     /// </summary>
-    /// <param name="requireSums">Refuse an asset of a release without a checksum file instead of installing it unchecked (an app update replaces a signed app, so it never goes unchecked).</param>
-    private async Task<string> VerifiedDownloadAsync(string url, string localName, CancellationToken ct, bool requireSums = false)
+    /// <param name="requireSums">Refuse an asset of a release without a checksum file instead of installing it unchecked (defaults to true in Private &amp; Secure Edition).</param>
+    private async Task<string> VerifiedDownloadAsync(string url, string localName, CancellationToken ct, bool requireSums = true)
     {
         var release = _latest!;
         if (release.Sums is null && requireSums)
@@ -1265,11 +1265,41 @@ public sealed class UpdateService(ConfigStore cfg, AdbReverse adb, IHostApplicat
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var path = await DownloadAsync(url, localName, ct);
-            if (HashMatches(path, expected)) return path;
+            if (HashMatches(path, expected))
+            {
+                await VerifyProvenanceIfAvailableAsync(path, asset, ct);
+                return path;
+            }
             File.Delete(path); // never reuse a copy that does not match
             log.LogWarning("{Name} does not match the release checksum; downloading it again", asset);
         }
         throw new InvalidOperationException($"{asset} does not match the release checksum; the update was not installed");
+    }
+
+    /// <summary>
+    /// PB-05: Optionally verifies GitHub build provenance via `gh attestation verify` when the GitHub CLI is available.
+    /// Fails closed if `gh` rejects the attestation or if `PHONEBOX_REQUIRE_ATTESTATION=1` is set and verification cannot run.
+    /// </summary>
+    private async Task VerifyProvenanceIfAvailableAsync(string filePath, string assetName, CancellationToken ct)
+    {
+        var requireStrict = string.Equals(Environment.GetEnvironmentVariable("PHONEBOX_REQUIRE_ATTESTATION"), "1", StringComparison.Ordinal);
+        var repo = Environment.GetEnvironmentVariable("PHONEBOX_ATTESTATION_REPO");
+        if (string.IsNullOrWhiteSpace(repo)) repo = "ersinkoc/phonebox";
+        if (Sh.Which("gh") is not { } ghPath)
+        {
+            if (requireStrict)
+                throw new InvalidOperationException($"GitHub CLI (gh) is required to verify build provenance for {assetName}; update refused.");
+            log.LogWarning("PB-05: gh CLI not installed; skipping build-provenance check for {Name} (SHA-256 matched). Set PHONEBOX_REQUIRE_ATTESTATION=1 to require provenance.", assetName);
+            return;
+        }
+        var psi = new ProcessStartInfo(ghPath);
+        foreach (var arg in new[] { "attestation", "verify", filePath, "--repo", repo }) psi.ArgumentList.Add(arg);
+        var result = await ToolProcess.RunAsync(psi, TimeSpan.FromMinutes(1), ct);
+        if (result.ExitCode != 0)
+        {
+            try { File.Delete(filePath); } catch { }
+            throw new InvalidOperationException($"build provenance verification failed for {assetName}; the update was not installed");
+        }
     }
 }
 

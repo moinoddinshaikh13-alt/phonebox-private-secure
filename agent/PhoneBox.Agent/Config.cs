@@ -2053,7 +2053,7 @@ public sealed partial class ConfigStore(string path)
             _seen = stamp;
             if (stamp != _stamp)
             {
-                _config = Normalize(JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(path), ReadOpts) ?? new());
+                _config = Normalize(JsonSerializer.Deserialize<AgentConfig>(SecretVault.UnprotectConfigJson(File.ReadAllText(path)), ReadOpts) ?? new());
                 _stamp = stamp;
                 Replaced?.Invoke(_config);
             }
@@ -2250,9 +2250,14 @@ public sealed partial class ConfigStore(string path)
         var directory = System.IO.Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         var tmp = path + ".tmp";
-        // owner-only on macOS/Linux: the file holds the Wi-Fi, webhook and Home Assistant keys
-        AppPaths.WriteAllTextPrivate(tmp, JsonSerializer.Serialize(cfg, WriteOpts));
-        if (File.Exists(path)) AppPaths.CopyPrivate(path, path + ".bak");
+        // PB-03: protect secret fields at rest (Windows DPAPI CurrentUser) before writing temp file or backup.
+        var diskJson = SecretVault.ProtectConfigJson(JsonSerializer.Serialize(cfg, WriteOpts));
+        AppPaths.WriteAllTextPrivate(tmp, diskJson);
+        if (File.Exists(path))
+        {
+            var existingDisk = SecretVault.ProtectConfigJson(File.ReadAllText(path));
+            AppPaths.WriteAllTextPrivate(path + ".bak", existingDisk);
+        }
         File.Move(tmp, path, overwrite: true);
         Advance(before);
         _config = cfg;
@@ -3000,7 +3005,7 @@ public sealed partial class ConfigStore(string path)
         }
         try
         {
-            var onDisk = JsonSerializer.Deserialize<AgentConfig>(File.ReadAllText(path), ReadOpts);
+            var onDisk = JsonSerializer.Deserialize<AgentConfig>(SecretVault.UnprotectConfigJson(File.ReadAllText(path)), ReadOpts);
             var damagedIcons = (onDisk?.Pages ?? []).Any(p => p is not null && IconText.Repair(p.Icon) != p.Icon)
                 || (onDisk?.Shortcuts ?? []).Any(s => s is not null && IconText.Repair(s.Icon) != s.Icon);
             // a remote machine's key or id made at load (a hand-edited file) is written too, or it would change at each start

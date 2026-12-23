@@ -28,7 +28,8 @@ object UsbKey {
     /** The agent's certificate fingerprint, or null until the agent has written it over adb (USB then stays unused). */
     fun pin(context: Context): String? {
         cachedPin?.let { return it }
-        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PIN, null)?.takeIf { PIN_FORMAT.matches(it) }
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PIN, null)
+        val stored = raw?.let { KeystoreBox.unprotect(it) }?.takeIf { PIN_FORMAT.matches(it) }
         cachedPin = stored
         return stored
     }
@@ -37,7 +38,7 @@ object UsbKey {
     fun setPin(context: Context, pin: String): Boolean {
         if (!PIN_FORMAT.matches(pin)) return false
         synchronized(this) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PIN, pin).commit()
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PIN, KeystoreBox.protect(pin)).commit()
             cachedPin = pin
         }
         return true
@@ -51,10 +52,15 @@ object UsbKey {
         synchronized(this) {
             cached?.let { return it }
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val key = prefs.getString(KEY, null)?.takeIf { it.length >= 32 } ?: run {
+            val storedRaw = prefs.getString(KEY, null)
+            val existing = storedRaw?.let { KeystoreBox.unprotect(it) }?.takeIf { it.length >= 32 }
+            val key = if (existing != null) {
+                if (!KeystoreBox.isProtected(storedRaw)) prefs.edit().putString(KEY, KeystoreBox.protect(existing)).commit()
+                existing
+            } else run {
                 val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
                 val made = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-                prefs.edit().putString(KEY, made).commit()
+                prefs.edit().putString(KEY, KeystoreBox.protect(made)).commit()
                 made
             }
             cached = key

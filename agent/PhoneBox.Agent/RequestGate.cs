@@ -106,6 +106,23 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
         return true;
     }
 
+    /// <summary>
+    /// PB-06: Detects requests forwarded through a reverse proxy (e.g. nginx, Caddy, cloudflared, ngrok) so the
+    /// unauthenticated local control port cannot be silently exposed beyond this computer.
+    /// </summary>
+    internal static bool IsProxied(IHeaderDictionary headers) =>
+        headers.ContainsKey("Forwarded")
+        || headers.ContainsKey("X-Forwarded-For")
+        || headers.ContainsKey("X-Forwarded-Host")
+        || headers.ContainsKey("X-Forwarded-Proto")
+        || headers.ContainsKey("X-Real-IP")
+        || headers.ContainsKey("CF-Connecting-IP")
+        || headers.ContainsKey("True-Client-IP");
+
+    /// <summary>PB-06: True when the peer address is missing (in-memory test hosts) or a local loopback address.</summary>
+    internal static bool IsLoopback(System.Net.IPAddress? ip) =>
+        ip is null || System.Net.IPAddress.IsLoopback(ip) || (ip.IsIPv4MappedToIPv6 && System.Net.IPAddress.IsLoopback(ip.MapToIPv4()));
+
     public async Task InvokeAsync(HttpContext ctx, Func<Task> next)
     {
         var origin = ctx.Request.Headers.Origin.ToString();
@@ -174,6 +191,13 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
         }
         else
         {
+            if (!IsLoopback(ctx.Connection.RemoteIpAddress) || IsProxied(ctx.Request.Headers))
+            {
+                log.LogWarning("Blocked proxied or non-loopback request on local control port ({Method} {Path}). Use paired Wi-Fi/Tailscale instead of exposing port {Port} through a reverse proxy.",
+                    ctx.Request.Method, ctx.Request.Path, localPort);
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
             var host = ctx.Request.Host.Host;
             // a browser extension the user listed in the camera settings (#1570): the browser-tab camera's two paths only
             var extension = origin != "" && CameraFeeds.ExtensionAllowed(config.Get().Cameras, origin, ctx.Request.Path);

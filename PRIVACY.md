@@ -4,7 +4,17 @@ PhoneBox has no accounts, no servers of its own, no telemetry, no analytics and 
 receives any data from you. This page lists every place the agent (on your computer) and the Android app (on your
 phone) connect to, so you can see exactly what leaves your machine and turn it off.
 
-Last updated: 2026-11-26 (PhoneBox 0.9.30).
+Last updated: 2026-12-24 (PhoneBox Private & Secure Edition, based on upstream commit `bf7e431` / v0.11.7+).
+
+> **Private & Secure Edition hardening summary**
+> - **Custom HTML isolation (`PB-01`):** Widgets are default-deny for panel data (`o.dataKinds`, optional `o.pushKeys`) and outbound network requests via strict CSP (`o.allowedHosts` or `o.allowNetwork: true` opt-in).
+> - **Custom HTML shortcut control (`PB-02`):** `phonebox.run()` requires explicit per-widget allow-listing (`o.allowedShortcuts`) and a recent trusted user gesture; `phonebox.goto()` requires a recent user gesture. Routine panel buttons are unchanged.
+> - **Local control boundary (`PB-06`):** The unauthenticated loopback control port refuses non-loopback peers and requests carrying reverse-proxy forwarding headers (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP`).
+> - **Secrets at rest (`PB-03`):** On Windows, known secret fields in `config.json` and `config.json.bak` are encrypted with DPAPI (`CurrentUser` scope, `dpapi:` prefix) via `SecretVault.cs`, migrating legacy plaintext transparently.
+> - **Camera credentials (`PB-04`):** RTSP URLs/credentials are sent to FFmpeg via a private `stdin` `ffconcat` manifest (`pipe:0`), never in process command-line arguments.
+> - **Android pairing secrets (`PB-07`):** Paired Wi-Fi tokens (`AgentLink.kt`) and USB keys/pins (`UsbKey.kt`) are encrypted with a non-exportable AES-256-GCM key in Android Keystore (`KeystoreBox.kt`, `ks1:` prefix), migrating legacy values transparently.
+> - **Cleartext HTTP pages (`PB-08`):** Non-loopback `http://` web/Home Assistant frames require `o.allowInsecureHttp: true` or a per-session confirmation tap.
+> - **Update integrity (`PB-05`):** `UpdateService.VerifiedDownloadAsync` requires `SHA256SUMS` by default and runs `gh attestation verify` when `gh` is available (`PHONEBOX_REQUIRE_ATTESTATION=1` enforces strict mode).
 
 ## What stays on your devices
 
